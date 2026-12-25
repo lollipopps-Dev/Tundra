@@ -107,7 +107,7 @@ function draw(){
 let trail=[],typing,waiting=null;
 const guides={
  Cocoon:['Now open Cocoon. Go to Settings, then Library & data, and press +.','Scroll all the way down, pick Import Custom Platform, and choose Tundra-platform.json. It is in html, inside the setup folder.','Last one: set the games folder for HTML Games to your html folder.'],
- iiSU:['PREPARE','Now open iiSU. Go to Settings, then Updates, and import emuladores.json from html, inside the setup folder.','Last one: scan your ROMs folder in iiSU.'],
+ iiSU:['PREPARE','Done! Now open iiSU and scan your ROMs folder. HTML Games will be there with its own icon.','No HTML Games? In iiSU, go to Settings, then Updates, and import emuladores.json from iiSULauncher, Emuladores. Then scan again.'],
  'Daijish\u014d':['Now open Daijish\u014d. Go to Settings, then Library, then Import Platform.','Choose Tundra-platform.json. It is in html, inside the setup folder.','Last one: add your html folder to HTML Games, then sync.']
 };
 function setup(){
@@ -144,7 +144,7 @@ function folderStep(n){
 }
 function guideStep(n,i){
  const steps=guides[n],text=steps[i],label=n+'  \u2022  Step '+(i+1)+' of '+steps.length,next=()=>go(i+1<steps.length?()=>guideStep(n,i+1):finished);
- if(text=='PREPARE')return say('iiSU needs to learn my name first. Press the button and choose emuladores.json. It is in Android, media, com.iisulauncher, iiSULauncher, Emuladores.',[['Choose file',()=>T.iisu()],['Back',undo]],label);
+ if(text=='PREPARE')return say('Close iiSU, then press the button and choose its iiSULauncher folder. If it does not open there, look in Android, media, com.iisulauncher. I will add myself, my icons, and an outline for every game.',[['Choose iiSU folder',()=>T.iisu()],['Back',undo]],label);
  say(text,[[i+1<steps.length?'Next':'Done',next],['Back',undo]],label);
 }
 function iisuReady(error){

@@ -58,8 +58,11 @@ public class MainActivity extends Activity {
   }
   void prepareIisu(Uri u) {
     Frontend.WORK.execute(() -> {
-      try { Frontend.iisu(getApplicationContext(), u); iisuDone(""); }
-      catch (Exception e) { iisuDone(e instanceof org.json.JSONException ? "That file is not iiSU's emuladores.json." : e.getMessage() + "."); }
+      try {
+        getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        Frontend.connectIisu(getApplicationContext(), u); iisuDone("");
+      }
+      catch (Exception e) { iisuDone(e instanceof org.json.JSONException ? "I could not read iiSU's emulator list." : e.getMessage() + "."); }
     });
   }
   void iisuDone(String error) {
@@ -148,6 +151,22 @@ public class MainActivity extends Activity {
     }).start();
   }
 
+  /** Adds every game in the repository's games folder. Title and cover come from the file names. */
+  static void shared(String link, JSONArray all) throws Exception {
+    String[] p = link.split("/"); // https://raw.githubusercontent.com/owner/repo/branch/games.json
+    JSONArray files = new JSONArray(Store.read(new URL("https://api.github.com/repos/" + p[3] + "/" + p[4] + "/contents/games?ref=" + p[5]).openStream()));
+    java.util.Map<String, String> art = new java.util.HashMap<>();
+    for (int i = 0; i < files.length(); i++) {
+      String n = files.getJSONObject(i).getString("name");
+      if (n.matches("(?i).+\\.(png|jpe?g|webp)")) art.put(n.replaceAll("\\.[^.]*$", ""), files.getJSONObject(i).getString("download_url"));
+    }
+    for (int i = 0; i < files.length(); i++) {
+      String n = files.getJSONObject(i).getString("name"), base = n.replaceAll("\\.[^.]*$", "");
+      if (n.matches("(?i).+\\.html?")) all.put(new JSONObject().put("title", base.replaceAll("[_-]+", " ").trim())
+        .put("url", files.getJSONObject(i).getString("download_url")).put("image", art.containsKey(base) ? art.get(base) : ""));
+    }
+  }
+
   class Bridge {
     @JavascriptInterface public String games() { return Store.games(MainActivity.this).toString(); }
     @JavascriptInterface public void addUrl(String u, String name, String img) { add(u.trim(), "", name, img); }
@@ -164,7 +183,9 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void syncNow() { sync(); }
     @JavascriptInterface public void iisu() {
       if (folder().isEmpty()) { toast("Choose your games folder first"); return; }
-      pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 3);
+      // Opens the picker already inside iiSU's folder where Android allows it.
+      pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra("android.provider.extra.INITIAL_URI",
+        Uri.parse("content://com.android.externalstorage.documents/document/primary%3AAndroid%2Fmedia%2Fcom.iisulauncher%2FiiSULauncher")), 3);
     }
     @JavascriptInterface public void play(String id) { away = true; startActivity(new Intent(MainActivity.this, GameActivity.class).putExtra("id", id)); }
     @JavascriptInterface public String getMap(String id) { return Store.p(MainActivity.this).getString("map_" + id, ""); }
@@ -172,7 +193,10 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void community() {
       new Thread(() -> {
         try {
-          String list = new JSONArray(Store.read(new URL(getString(R.string.catalog)).openStream())).toString();
+          String link = getString(R.string.catalog);
+          JSONArray all = new JSONArray(Store.read(new URL(link).openStream()));
+          try { shared(link, all); } catch (Exception ignored) {} // games.json still works without the folder
+          String list = all.toString();
           runOnUiThread(() -> web.evaluateJavascript("catalog(" + list + ")", null));
         } catch (Exception e) { toast("Community library unavailable"); }
       }).start();

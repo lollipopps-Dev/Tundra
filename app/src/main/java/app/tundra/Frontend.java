@@ -101,8 +101,7 @@ class Frontend {
       int hash = art.hashCode();
       if (!art.isEmpty() && !(same && was.optInt("art") == hash && covers.containsKey(name + ".jpg"))) {
         try {
-          byte[] raw = art.startsWith("data:") ? Base64.decode(art.substring(art.indexOf(',') + 1), Base64.DEFAULT) : Store.bytes(new URL(art).openStream());
-          Bitmap b = BitmapFactory.decodeByteArray(raw, 0, raw.length);
+          Bitmap b = picture(art);
           if (b != null) {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             b.compress(Bitmap.CompressFormat.JPEG, 90, o);
@@ -113,13 +112,15 @@ class Frontend {
       now.put(id, new JSONObject().put("name", name).put("art", hash));
     }
     Store.p(c).edit().putString("exported", now.toString()).apply();
+    // Never let iiSU trouble (uninstalled, folder moved) stop the games folder.
+    try { syncIisu(c, names); } catch (Exception e) { android.util.Log.w("Tundra", "iiSU icons", e); }
   }
   static void syncLater(Context c) {
     Context app = c.getApplicationContext();
     WORK.execute(() -> { try { sync(app); } catch (Exception e) { android.util.Log.w("Tundra", "Sync failed", e); } });
   }
 
-  // ---- iiSU: add an HTML console to a copy of its emulator list ----
+  // ---- iiSU: an HTML console, its icons, and outlined game icons ----
 
   static JSONArray consoles(Object node) {
     if (node instanceof JSONArray) {
@@ -132,19 +133,106 @@ class Frontend {
     }
     return null;
   }
-  static void iisu(Context c, Uri picked) throws Exception {
-    Object all = new JSONTokener(Store.read(c.getContentResolver().openInputStream(picked))).nextValue();
+  /** Walks down folders, creating the missing ones. */
+  static String path(Context c, Uri tree, String dir, String... names) throws IOException {
+    for (String n : names) dir = folder(c, tree, dir, n, children(c, tree, dir));
+    return dir;
+  }
+  static byte[] asset(Context c, String name) throws IOException { return Store.bytes(c.getAssets().open(name)); }
+
+  /** The player picked iiSU's own folder: register Tundra, add the console icons, then fill in the games. */
+  static void connectIisu(Context c, Uri tree) throws Exception {
+    String dir = DocumentsContract.getTreeDocumentId(tree);
+    Map<String, String> in = children(c, tree, dir);
+    if (!in.containsKey("Emuladores") && in.containsKey("iiSULauncher")) { dir = in.get("iiSULauncher"); in = children(c, tree, dir); }
+    if (!in.containsKey("Emuladores")) throw new IOException("I could not find iiSU's emulator list there. Please choose the iiSULauncher folder");
+    String emu = in.get("Emuladores");
+    Map<String, String> files = children(c, tree, emu);
+    String from = files.containsKey("emuladores.json") ? "emuladores.json" : "emuladores_default.json";
+    if (!files.containsKey(from)) throw new IOException("iiSU has no emulator list yet. Open iiSU once, then try again");
+    byte[] before = Store.bytes(c.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, files.get(from))));
+    Object all = new JSONTokener(new String(before, StandardCharsets.UTF_8)).nextValue();
     JSONArray list = consoles(all);
-    if (list == null) throw new IOException("That is not iiSU's emuladores.json");
+    if (list == null) throw new IOException("I could not read iiSU's emulator list");
     for (int i = list.length() - 1; i >= 0; i--) {
       JSONObject one = list.optJSONObject(i);
       if (one != null && one.optString("shortName").equals("html")) list.remove(i);
     }
     list.put(new JSONObject(Store.read(c.getAssets().open("iisu.json"))));
-    Uri tree = Uri.parse(Store.p(c).getString("folder", ""));
-    String root = DocumentsContract.getTreeDocumentId(tree), dir = folder(c, tree, root, "setup", children(c, tree, root));
     String text = all instanceof JSONArray ? ((JSONArray) all).toString(2) : ((JSONObject) all).toString(2);
-    put(c, tree, dir, "emuladores.json", text.getBytes(StandardCharsets.UTF_8), children(c, tree, dir));
+    if (!files.containsKey("emuladores.before-tundra.json")) put(c, tree, emu, "emuladores.before-tundra.json", before, files);
+    put(c, tree, emu, "emuladores.json", text.getBytes(StandardCharsets.UTF_8), files);
+
+    String looks = path(c, tree, dir, "assets", "platforms");
+    Map<String, String> there = children(c, tree, looks);
+    for (String n : new String[]{"html", "html_custom"}) {
+      put(c, tree, looks, n + ".png", asset(c, "iisu_icon.png"), there);
+      put(c, tree, looks, "dark_" + n + ".png", asset(c, "iisu_dark.png"), there);
+    }
+    Store.p(c).edit().putString("iisu", tree.toString()).putString("iisuDir", dir).remove("iisuArt").apply();
+    sync(c);
+  }
+
+  /** Square icon with the Tundra outline. Games without a picture get their first letter. */
+  static byte[] framed(Context c, Bitmap art, String title) throws IOException {
+    int z = 512;
+    Bitmap out = Bitmap.createBitmap(z, z, Bitmap.Config.ARGB_8888);
+    Canvas v = new Canvas(out);
+    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    v.save();
+    Path shape = new Path();
+    shape.addRoundRect(new RectF(6, 6, z - 6, z - 6), 34, 34, Path.Direction.CW);
+    v.clipPath(shape);
+    if (art != null) {
+      int s = Math.min(art.getWidth(), art.getHeight()), x = (art.getWidth() - s) / 2, y = (art.getHeight() - s) / 2;
+      v.drawBitmap(art, new Rect(x, y, x + s, y + s), new Rect(0, 0, z, z), p);
+    } else {
+      v.drawColor(0xFF132638);
+      p.setColor(0xFFBFEAFF); p.setTextSize(260); p.setTextAlign(Paint.Align.CENTER); p.setFakeBoldText(true);
+      v.drawText(title.substring(0, title.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT), z / 2f, z / 2f + 92, p);
+    }
+    v.restore();
+    byte[] b = asset(c, "iisu_border.png");
+    v.drawBitmap(BitmapFactory.decodeByteArray(b, 0, b.length), null, new Rect(0, 0, z, z), p);
+    ByteArrayOutputStream o = new ByteArrayOutputStream();
+    out.compress(Bitmap.CompressFormat.PNG, 100, o);
+    return o.toByteArray();
+  }
+
+  /** iiSU only: one framed icon.png per game, in iiSU's artwork folder. */
+  static void syncIisu(Context c, Map<String, String> names) throws Exception {
+    String saved = Store.p(c).getString("iisu", "");
+    if (saved.isEmpty()) return;
+    Uri tree = Uri.parse(saved);
+    String dir = path(c, tree, Store.p(c).getString("iisuDir", ""), "assets", "media", "roms", "consoles", "html");
+    Map<String, String> folders = children(c, tree, dir);
+    JSONObject old = new JSONObject(Store.p(c).getString("iisuArt", "{}")), now = new JSONObject();
+    for (Iterator<String> it = old.keys(); it.hasNext();) {
+      String id = it.next(), was = old.getJSONObject(id).optString("name");
+      if (!was.equals(names.get(id)) && folders.containsKey(was)) drop(c, tree, "icon.png", children(c, tree, folders.get(was)));
+    }
+    JSONArray games = Store.games(c);
+    for (int i = 0; i < games.length(); i++) {
+      JSONObject g = games.getJSONObject(i), was = old.optJSONObject(g.getString("id"));
+      String id = g.getString("id"), name = names.containsKey(id) ? names.get(id) : g.optString("base"), art = g.optString("cover");
+      if (name == null || name.isEmpty()) continue;
+      int hash = art.hashCode();
+      if (was == null || !was.optString("name").equals(name) || was.optInt("art") != hash) {
+        String spot = folder(c, tree, dir, name, folders);
+        put(c, tree, spot, "icon.png", framed(c, picture(art), name), children(c, tree, spot));
+      }
+      now.put(id, new JSONObject().put("name", name).put("art", hash));
+    }
+    Store.p(c).edit().putString("iisuArt", now.toString()).apply();
+  }
+
+  /** The cover as a picture, or null when there is none or it cannot be loaded. */
+  static Bitmap picture(String art) {
+    try {
+      if (art.isEmpty()) return null;
+      byte[] raw = art.startsWith("data:") ? Base64.decode(art.substring(art.indexOf(',') + 1), Base64.DEFAULT) : Store.bytes(new URL(art).openStream());
+      return BitmapFactory.decodeByteArray(raw, 0, raw.length);
+    } catch (Exception e) { return null; }
   }
 
   // ---- Opening a game another launcher sent ----
@@ -190,10 +278,10 @@ class Frontend {
         id = "f" + Integer.toHexString(file.hashCode());
         html = text;
         String title = MainActivity.title(html);
-        g.put("id", id).put("title", title.isEmpty() ? base : title).put("url", "").put("cover", "").put("file", true);
+        g.put("id", id).put("title", title.isEmpty() ? base : title).put("url", "").put("cover", "").put("file", true).put("base", base);
       }
       if (g.getString("url").isEmpty()) Store.write(c, id, html); // refreshed each launch, so edits to the file show up
-      if (Store.find(c, id) == null) Store.add(c, g);
+      if (Store.find(c, id) == null) { Store.add(c, g); syncLater(c); }
       return id;
     } catch (Exception e) { return null; }
   }
