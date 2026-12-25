@@ -1,5 +1,3 @@
-* **iiSU:** HTML Games now has its own console icon, in light and dark versions.
-* **iiSU:** every game gets a Tundra outline with a small mountain badge. Other frontends keep the plain covers.
-* **iiSU:** setup is now one step. Choose iiSU's folder and Tundra does the rest. If you set up iiSU in v0.3, tap the Tundra logo and go through it again.
-* **Community:** to share a game, just upload its HTML file to the games folder on GitHub. No code editing needed.
-* Release pages now explain what Tundra is and list what changed in each version.
+* **Game settings:** hold a game, with your finger or the A button, to rename it, change its cover, set its controls or delete it.
+* **Reload your library:** pull down on the Library, or press up at the very top, and Tundra adds any new `.tundra` or `.html` games from your games folder. It also checks each time the app starts.
+* **More files work:** an HTML game saved with a `.tundra` ending now opens too.

@@ -34,6 +34,7 @@ public class MainActivity extends Activity {
     });
     setContentView(web);
     web.loadUrl("file:///android_asset/index.html");
+    scan(false);
   }
   @Override protected void onActivityResult(int req, int res, Intent data) {
     Uri u = res == RESULT_OK && data != null ? data.getData() : null;
@@ -47,6 +48,7 @@ public class MainActivity extends Activity {
       getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
       Store.p(this).edit().putString("folder", u.toString()).remove("exported").apply();
       sync();
+      scan(false);
     } catch (Exception e) { toast("Could not use that folder: " + e.getMessage()); }
   }
   void sync() {
@@ -54,6 +56,18 @@ public class MainActivity extends Activity {
       try { Frontend.sync(getApplicationContext()); toast("Games folder is up to date"); }
       catch (Exception e) { toast("Could not update the games folder. Choose it again."); }
       runOnUiThread(this::refresh);
+    });
+  }
+  /** Adds games found in the player's folder. When quiet, speaks up only if there is news. */
+  void scan(boolean asked) {
+    if (Store.p(this).getString("folder", "").isEmpty()) return;
+    Frontend.WORK.execute(() -> {
+      try {
+        int[] r = Frontend.scan(getApplicationContext());
+        String bad = r[1] == 0 ? "" : r[1] == 1 ? ". 1 file could not be read" : ". " + r[1] + " files could not be read";
+        if (asked || r[0] > 0) toast((r[0] == 0 ? "No new games" : r[0] == 1 ? "Found 1 new game" : "Found " + r[0] + " new games") + bad);
+      } catch (Exception e) { if (asked) toast("Could not read your games folder. Tap the Tundra logo to choose it again."); }
+      runOnUiThread(() -> web.evaluateJavascript("window.scanned&&scanned()", null));
     });
   }
   void prepareIisu(Uri u) {
@@ -172,7 +186,9 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void addUrl(String u, String name, String img) { add(u.trim(), "", name, img); }
     @JavascriptInterface public void addHtml(String h) { add("", h, "", ""); }
     @JavascriptInterface public void rename(String id, String t) { Store.set(MainActivity.this, id, "title", t); Frontend.syncLater(MainActivity.this); }
-    @JavascriptInterface public void remove(String id) { Store.set(MainActivity.this, id, null, null); Store.file(MainActivity.this, id).delete(); Frontend.syncLater(MainActivity.this); }
+    @JavascriptInterface public void remove(String id) { Frontend.remove(getApplicationContext(), id); }
+    @JavascriptInterface public void setCover(String id, String data) { Store.set(MainActivity.this, id, "cover", data); Frontend.syncLater(MainActivity.this); }
+    @JavascriptInterface public void scan() { MainActivity.this.scan(true); }
     @JavascriptInterface public String folder() {
       String f = Store.p(MainActivity.this).getString("folder", "");
       return f.isEmpty() ? "" : String.valueOf(Uri.parse(f).getLastPathSegment()).replaceFirst("^[^:]*:", "");

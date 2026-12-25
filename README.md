@@ -3,6 +3,7 @@ An HTML game launcher for Android retro handhelds.
 
 - **Download:** `tundra.apk` from Releases.
 - **Exit a game:** Select + Start, or the Mode button.
+- **Game settings:** hold a game, or hold A on it.
 - **Menus:** D-pad moves, A selects, B goes back.
 
 ## Use it with a frontend
@@ -12,7 +13,7 @@ The setup guide opens the first time you start Tundra, and again when you tap th
 - **iiSU:** choose its `iiSULauncher` folder in the guide. Tundra registers itself (keeping a copy of your old list as `emuladores.before-tundra.json`) and adds light and dark console icons plus an outlined icon for every game.
 - **Anything else:** `am start -n app.tundra/app.tundra.LaunchActivity -a android.intent.action.VIEW -d <file uri> --grant-read-uri-permission`
 
-Single-file `.html` games work as well.
+Single-file `.html` games work as well. Pull down on the Library to add new files from the games folder.
 
 ## Releasing
 Raise `versionCode` and `versionName` in `app/build.gradle`, and list the changes in `WHATSNEW.md`. Pushing to the main branch builds and publishes the release. The `SIGNING_KEY` repository secret holds the base64 PKCS12 key.

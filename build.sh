@@ -20,6 +20,6 @@ notes="$RUNNER_TEMP/notes.md"
 sed -e "s/{{VERSION}}/$version/g" -e '/{{WHATS_NEW}}/{r WHATSNEW.md' -e 'd;}' RELEASE.md > "$notes"
 if gh release view "$tag" >/dev/null 2>&1; then 
   gh release upload "$tag" tundra.apk --clobber
-  gh release edit "$tag" --notes-file "$notes"
-else gh release create "$tag" tundra.apk --target "$GITHUB_SHA" --title "Tundra $tag Alpha" --prerelease --notes-file "$notes"
+  gh release edit "$tag" --notes-file "$notes" --prerelease=false --latest
+else gh release create "$tag" tundra.apk --target "$GITHUB_SHA" --title "Tundra $tag Alpha" --latest --notes-file "$notes"
 fi

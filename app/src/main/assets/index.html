@@ -49,6 +49,22 @@ h2{font-size:13px;color:#8fa8bb;margin:18px 4px 10px;text-transform:uppercase;le
 @keyframes bob{to{transform:scale(1.02,.97)}}@keyframes chat{to{transform:scaleY(1)}}
 @keyframes blink{0%,94%,100%{transform:none}97%{transform:scaleY(.1)}}
 @media(prefers-reduced-motion:reduce){#setup,#setup *{animation:none!important}}
+#page{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start}
+@media(max-width:560px){#page{grid-template-columns:1fr}}
+#page .art{aspect-ratio:16/9;border-radius:22px;background:center/cover;display:grid;place-items:center;font-size:90px;box-shadow:0 18px 50px #0009}
+#page .side{display:grid;gap:10px}
+#page h1{font-size:clamp(22px,3.6vw,34px);overflow-wrap:anywhere}
+#page .side>button{text-align:left;border-radius:16px}
+#page .side>.go{text-align:center}
+#page .ask{background:#ffffff0d;border-radius:18px;padding:14px;display:grid;gap:10px;line-height:1.4}
+#page .ask input{border-radius:14px;width:100%}
+.bad{color:#ffb3a6}
+.card{-webkit-touch-callout:none;touch-action:manipulation}
+.card.hold{transform:scale(.95);transition:transform .5s}
+#pull{position:fixed;left:50%;top:-64px;z-index:20;width:52px;height:52px;margin-left:-26px;border-radius:50%;background:#132638;box-shadow:0 6px 24px #000a,0 0 0 2px #7fd4ff;display:grid;place-items:center}
+#pull.busy{transform:translateY(84px)!important;transition:transform .2s}
+#pull.busy svg{animation:dig .5s ease-in-out infinite alternate}
+@keyframes dig{from{transform:translateY(3px) scaleY(.85)}to{transform:translateY(-3px)}}
 footer{position:fixed;left:0;right:0;bottom:0;display:flex;gap:14px;align-items:center;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:#070b12f2;font-size:12px;z-index:5;white-space:nowrap;overflow:hidden}
 #clock{margin-right:auto;color:#9fb6c8}
 footer u{display:inline-block;width:22px;height:22px;line-height:22px;border-radius:50%;text-align:center;text-decoration:none;color:#06121d;margin-right:5px}
@@ -63,7 +79,7 @@ footer u{display:inline-block;width:22px;height:22px;line-height:22px;border-rad
 </header>
 <input id="q" placeholder="Search games" hidden oninput="draw()" style="width:100%;margin-bottom:12px">
 <main id="view"></main>
-<footer><span id="clock"></span><span><u style="background:#8fe38f">A</u>Select</span><span><u style="background:#ff8f7a">B</u>Back</span><span><u style="background:#7fc4ff">X</u>Add</span><span><u style="background:#ffd76a">Y</u>Search</span><span>L1/R1 Tabs</span></footer>
+<footer><span id="clock"></span><span><u style="background:#8fe38f">A</u>Select</span><span>Hold A Settings</span><span><u style="background:#ff8f7a">B</u>Back</span><span><u style="background:#7fc4ff">X</u>Add</span><span><u style="background:#ffd76a">Y</u>Search</span><span>L1/R1 Tabs</span></footer>
 <script>
 let tab='lib',shared=[],sel=null,editing=null;
 const $=id=>document.getElementById(id);
@@ -75,11 +91,11 @@ function show(t){tab=t;editing=null;if(t=='com')T.community();draw();scrollTo(0,
 function search(){if(tab=='add'||editing)show('lib');$('q').hidden=!$('q').hidden;if($('q').hidden){$('q').value='';draw()}else $('q').focus()}
 function catalog(l){shared=l;draw()}
 function render(){if(waiting)waiting();if(!editing&&tab!='add')draw()}
-function back(){if($('setup'))return undo();$('q').hidden=true;$('q').value='';show('lib')}
+function back(){if($('setup'))return undo();if($('keys')&&editing)return gamePage(editing);$('q').hidden=true;$('q').value='';show('lib')}
 function hero(box,g){
  paint(box,g);
  box.replaceChildren(el('small',{textContent:g?(g.url?'Web game':'Saved on this device'):'Your HTML games, one place'}),el('h1',{textContent:g?g.title:'Add your first game'}),
-  g?el('div',{className:'row'},btn('▶  Play',()=>T.play(g.id),'go'),btn('Controls',()=>controls(g)),btn('Rename',()=>{const n=prompt('Name',g.title);if(n){T.rename(g.id,n);draw()}}),btn('Delete',()=>{if(confirm('Delete '+g.title+'?')){T.remove(g.id);sel=null;draw()}}))
+  g?el('div',{className:'row'},btn('▶  Play',()=>T.play(g.id),'go'),btn('Settings',()=>gamePage(g.id)))
    :el('div',{className:'row'},btn('+  Add game',()=>show('add'),'go')));
 }
 function card(g,click,badge){
@@ -87,6 +103,68 @@ function card(g,click,badge){
  if(!(g.cover||g.image))c.append(el('i',{textContent:String(g.title)[0]}));
  paint(c,g);return c;
 }
+const HOLD=550;
+/** Press plays; holding (finger or A) opens the game's settings. */
+function holdable(c,play,held){
+ let timer=null,done=false,x=0,y=0;
+ const stop=()=>{clearTimeout(timer);timer=null;c.classList.remove('hold')},
+  start=()=>{stop();done=false;c.classList.add('hold');timer=setTimeout(()=>{stop();done=true;held()},HOLD)};
+ c.onpointerdown=e=>{if(e.button)return;x=e.clientX;y=e.clientY;start()};
+ c.onpointermove=e=>{if(Math.hypot(e.clientX-x,e.clientY-y)>12)stop()};
+ c.onpointerup=c.onpointercancel=c.onpointerleave=stop;
+ c.oncontextmenu=e=>{e.preventDefault();if(!done){stop();done=true;held()}};
+ c.onclick=()=>{if(!done)play();done=false};
+ c.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();if(!e.repeat)start()}};
+ c.onkeyup=e=>{if(e.key=='Enter'&&timer){stop();play()}};
+ c.onblur=stop;
+}
+function gamePage(id){
+ const g=JSON.parse(T.games()).find(g=>g.id==id);if(!g)return show('lib');
+ editing=id;$('q').hidden=true;
+ const art=el('div',{className:'art',textContent:g.cover?'':String(g.title)[0]}),side=el('div',{className:'side'});
+ paint(art,g);
+ const pick=el('input',{type:'file',accept:'image/*',hidden:true,onchange:()=>pick.files[0]&&shrink(pick.files[0],d=>{T.setCover(id,d);gamePage(id)})});
+ const ask=(...kids)=>{const b=el('div',{className:'ask'},...kids);side.replaceChildren(el('h1',{textContent:g.title}),b);(b.querySelector('input')||b.querySelector('button')).focus()};
+ const rename=()=>{
+  const name=el('input',{value:g.title,maxLength:80}),save=()=>{if(name.value.trim())T.rename(id,name.value.trim());gamePage(id)};
+  name.setAttribute('aria-label','Game name');name.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();e.stopPropagation();save()}};
+  ask(name,el('div',{className:'row'},btn('Save',save,'go'),btn('Cancel',()=>gamePage(id))));
+ };
+ const remove=()=>ask(el('div',{textContent:'Delete this game?'+(T.folder()?' Its file in your games folder will be deleted too.':'')}),el('div',{className:'row'},btn('Keep it',()=>gamePage(id),'go'),btn('Delete',()=>{T.remove(id);sel=null;show('lib')},'bad')));
+ side.append(el('small',{textContent:g.url?'Web game':'Saved on this device'}),el('h1',{textContent:g.title}),btn('\u25b6  Play',()=>T.play(id),'go'),btn('Rename',rename),btn('Controls',()=>controls(g)),btn('Change cover',()=>pick.click()),btn('Delete',remove,'bad'),btn('Back',back),pick);
+ $('view').replaceChildren(el('div',{id:'page'},art,side));
+ scrollTo(0,0);side.querySelector('.go').focus({preventScroll:true});
+}
+/** Fits a chosen picture into a small JPEG. */
+function shrink(file,ok){
+ const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{
+  const k=Math.min(1,960/Math.max(i.width,i.height)),c=el('canvas',{width:Math.round(i.width*k),height:Math.round(i.height*k)});
+  c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.82))};i.src=r.result};
+ r.readAsDataURL(file);
+}
+// ---- Pull down (or press up at the very top) to look for new games ----
+let scanning=false;
+const pull=el('div',{id:'pull'});pull.innerHTML='<svg width="30" height="26" viewBox="20 28 80 52" aria-hidden="true"><path d="M22 78L60 30 98 78Z" fill="#eaf6ff"/><path d="M60 30 98 78H68Z" fill="#7fd4ff"/></svg>';
+document.body.append(pull);
+const canPull=()=>tab=='lib'&&!editing&&!scanning&&!$('setup')&&!$('intro')&&scrollY<=0;
+function rescan(){
+ if(!T.folder())return setup(); // no folder yet: the mountain asks for one
+ scanning=true;pull.classList.add('busy');T.scan();
+}
+function scanned(){scanning=false;pull.classList.remove('busy');pull.style.transform='';render()}
+let from=null,far=0;
+addEventListener('touchstart',e=>{from=e.touches.length==1&&canPull()?e.touches[0].clientY:null;far=0},{passive:true});
+addEventListener('touchmove',e=>{
+ if(from==null)return;
+ far=e.touches[0].clientY-from;
+ if(far<=0){if(far<-8)from=null;pull.style.transform='';return}
+ if(far>8&&e.cancelable)e.preventDefault();
+ pull.style.transform=`translateY(${Math.min(far*.55,96)}px)`;
+},{passive:false});
+for(const t of ['touchend','touchcancel'])addEventListener(t,()=>{
+ if(from!=null&&t=='touchend'&&far>130)rescan();
+ if(!scanning)pull.style.transform='';from=null;
+});
 function draw(){
  const v=$('view'),old=document.activeElement&&document.activeElement.dataset.id;
  document.querySelectorAll('#tabs button').forEach(b=>{b.className=b.dataset.t==tab?'on':'';b.onclick=()=>show(b.dataset.t)});
@@ -95,8 +173,8 @@ function draw(){
  const grid=el('div',{id:'grid'});
  if(tab=='lib'){
   const top=el('section',{id:'hero'});hero(top,list.find(g=>g.id==sel)||list[0]);
-  list.forEach(g=>{const c=card(g,()=>T.play(g.id),g.url?'Web':'Offline');c.dataset.id=g.id;c.onfocus=()=>{if(sel!=g.id){sel=g.id;hero(top,g)}};grid.append(c)});
-  v.replaceChildren(top,el('h2',{textContent:`All games (${list.length})`}),grid);
+  list.forEach(g=>{const c=card(g,()=>T.play(g.id),g.url?'Web':'Offline');c.dataset.id=g.id;holdable(c,()=>T.play(g.id),()=>gamePage(g.id));c.onfocus=()=>{if(sel!=g.id){sel=g.id;hero(top,g)}};grid.append(c)});
+  v.replaceChildren(top,el('h2',{textContent:`All games (${list.length})  \u2022  pull down to reload`}),grid);
  }else{
   list.forEach(g=>grid.append(card(g,()=>T.addUrl(g.url,g.title,g.image||''),'+ Get')));
   v.replaceChildren(el('h2',{textContent:'Games shared by other players. Pick one to add it.'}),list.length?grid:el('div',{className:'panel',textContent:'No shared games yet.'}));
@@ -167,7 +245,7 @@ async function controls(g){
  const map=saved?JSON.parse(saved):await new Promise(done=>{const x=new XMLHttpRequest();x.onload=()=>done(JSON.parse(x.responseText));x.open('GET','controls.json');x.send()});
  const grid=el('div',{id:'keys'});
  for(const input in map){const val=el('b',{textContent:map[input]}),b=el('button',{onclick:()=>{map[input]=val.textContent=keys[(keys.indexOf(map[input])+1)%keys.length];T.setMap(g.id,JSON.stringify(map))}},input.replace('_',' '),val);grid.append(b)}
- $('view').replaceChildren(el('h2',{textContent:'Controls for '+g.title+' (press to change)'}),grid,el('h2',{},btn('Done',back,'go')));
+ $('view').replaceChildren(el('h2',{textContent:'Controls for '+g.title+' (press to change)'}),grid,el('h2',{},btn('Done',()=>gamePage(g.id),'go')));
  scrollTo(0,0);grid.firstChild.focus();
 }
 function move(dx,dy){
@@ -176,6 +254,7 @@ function move(dx,dy){
  const mid=e=>{const r=e.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]},[x,y]=mid(a);
  let best,score=1e9;
  for(const e of f){const[p,q]=mid(e),along=(p-x)*dx+(q-y)*dy,off=Math.abs((p-x)*dy)+Math.abs((q-y)*dx);if(e!=a&&along>4&&along+off*2<score){best=e;score=along+off*2}}
+ if(!best&&dy<0&&canPull())return rescan();
  if(best){best.focus({preventScroll:true});best.scrollIntoView({block:'center',behavior:'smooth'})}
 }
 document.addEventListener('keydown',e=>{

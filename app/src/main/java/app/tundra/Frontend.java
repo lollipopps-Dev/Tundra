@@ -259,30 +259,87 @@ class Frontend {
       if (text == null) { // no permission to read it: the file name is enough for games already in the library
         JSONObject ex = exported(c);
         for (Iterator<String> it = ex.keys(); it.hasNext();) { String id = it.next(); if (ex.getJSONObject(id).optString("name").equals(base) && Store.find(c, id) != null) return id; }
-        String id = "f" + Integer.toHexString(file.hashCode());
+        String id = fileId(file);
         return Store.find(c, id) != null ? id : null;
       }
-      JSONObject g = new JSONObject();
-      String id, html;
-      if (file.toLowerCase(Locale.ROOT).endsWith(EXT)) {
-        JSONObject f = new JSONObject(text);
-        id = f.optString("id");
-        if (!id.matches("[A-Za-z0-9]{1,40}")) id = "f" + Integer.toHexString(file.hashCode()); // ids become file names
-        if (Store.find(c, id) != null) return id;
-        String url = f.optString("url"), cover = f.optString("cover");
-        html = f.optString("html");
-        if (!url.matches("(?i)https?://.*")) url = "";
-        if (url.isEmpty() && html.isEmpty()) return null;
-        g.put("id", id).put("title", f.optString("title", base)).put("url", url).put("cover", cover.startsWith("http") ? cover : "");
-      } else {
-        id = "f" + Integer.toHexString(file.hashCode());
-        html = text;
-        String title = MainActivity.title(html);
-        g.put("id", id).put("title", title.isEmpty() ? base : title).put("url", "").put("cover", "").put("file", true).put("base", base);
-      }
-      if (g.getString("url").isEmpty()) Store.write(c, id, html); // refreshed each launch, so edits to the file show up
-      if (Store.find(c, id) == null) { Store.add(c, g); syncLater(c); }
+      int before = Store.games(c).length();
+      String id = take(c, file, text);
+      if (Store.games(c).length() > before) syncLater(c);
       return id;
     } catch (Exception e) { return null; }
+  }
+
+  static String fileId(String file) { return "f" + Integer.toHexString(file.hashCode()); }
+
+  /** Puts a game file in the library unless it is already there. Returns its id, or null when it holds no game. */
+  static String take(Context c, String file, String text) throws Exception {
+    String base = file.replaceAll("\\.[^.]*$", ""), id = fileId(file), html = text;
+    JSONObject f = null, g = new JSONObject();
+    // A .tundra file is normally Tundra's own format, but plain HTML with that ending works too.
+    if (file.toLowerCase(Locale.ROOT).endsWith(EXT)) try { f = new JSONObject(text); } catch (JSONException plainHtml) {}
+    if (f != null) {
+      if (f.optString("id").matches("[A-Za-z0-9]{1,40}")) id = f.optString("id"); // ids become file names
+      if (Store.find(c, id) != null) return id;
+      String url = f.optString("url"), cover = f.optString("cover");
+      html = f.optString("html");
+      if (!url.matches("(?i)https?://.*")) url = "";
+      if (url.isEmpty() && html.isEmpty()) return null;
+      g.put("id", id).put("title", f.optString("title", base)).put("url", url).put("cover", cover.startsWith("http") ? cover : "");
+    } else {
+      if (!text.contains("<")) return null;
+      String title = MainActivity.title(html);
+      g.put("id", id).put("title", title.isEmpty() ? base : title).put("url", "").put("cover", "").put("file", true).put("base", base);
+    }
+    if (g.getString("url").isEmpty()) Store.write(c, id, html); // refreshed each time, so edits to the file show up
+    if (Store.find(c, id) == null) Store.add(c, g);
+    return id;
+  }
+
+  /** Looks through the games folder for files that are not in the library yet. Returns {added, unreadable}. Runs on WORK. */
+  static int[] scan(Context c) throws Exception {
+    Uri tree = Uri.parse(Store.p(c).getString("folder", ""));
+    Map<String, String> files = children(c, tree, DocumentsContract.getTreeDocumentId(tree));
+    Map<String, String> covers = files.containsKey("covers") ? children(c, tree, files.get("covers")) : new HashMap<>();
+    JSONObject ex = exported(c);
+    Set<String> known = new HashSet<>();
+    for (Iterator<String> it = ex.keys(); it.hasNext();) { String id = it.next(); if (Store.find(c, id) != null) known.add(ex.getJSONObject(id).optString("name") + EXT); }
+    int added = 0, bad = 0;
+    for (String file : new TreeSet<>(files.keySet())) {
+      if (file.startsWith(".") || known.contains(file) || !file.matches("(?i).+\\.(tundra|html?)")) continue;
+      try {
+        int before = Store.games(c).length();
+        String id = take(c, file, Store.read(c.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, files.get(file)))));
+        if (id == null) { bad++; continue; }
+        if (Store.games(c).length() == before) continue;
+        added++;
+        JSONObject g = Store.find(c, id);
+        String base = file.replaceAll("\\.[^.]*$", "");
+        if (!g.optBoolean("file")) ex.put(id, new JSONObject().put("name", base)); // now managed like any exported game
+        if (g.optString("cover").isEmpty() && covers.containsKey(base + ".jpg")) {
+          byte[] art = Store.bytes(c.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, covers.get(base + ".jpg"))));
+          if (art.length < 400_000) Store.set(c, id, "cover", "data:image/jpeg;base64," + Base64.encodeToString(art, Base64.NO_WRAP));
+        }
+      } catch (Exception e) { bad++; }
+    }
+    if (added > 0) { Store.p(c).edit().putString("exported", ex.toString()).apply(); sync(c); }
+    return new int[]{added, bad};
+  }
+
+  /** Deletes a game. Its file goes too, or the next scan would bring it back. */
+  static void remove(Context app, String id) {
+    Store.set(app, id, null, null);
+    Store.file(app, id).delete();
+    Store.p(app).edit().remove("map_" + id).apply();
+    WORK.execute(() -> {
+      try {
+        String saved = Store.p(app).getString("folder", "");
+        if (!saved.isEmpty()) {
+          Uri tree = Uri.parse(saved);
+          Map<String, String> files = children(app, tree, DocumentsContract.getTreeDocumentId(tree));
+          for (String n : new ArrayList<>(files.keySet())) if (fileId(n).equals(id)) drop(app, tree, n, files);
+        }
+        sync(app);
+      } catch (Exception e) { android.util.Log.w("Tundra", "Delete failed", e); }
+    });
   }
 }
