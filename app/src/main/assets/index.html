@@ -32,19 +32,32 @@ h2{font-size:13px;color:#8fa8bb;margin:18px 4px 10px;text-transform:uppercase;le
 #keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 #keys button{display:flex;justify-content:space-between;border-radius:14px}
 #keys b{color:#8fdcff}
-#front{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:14px}
-#front section,.lead{background:#ffffff0d;border-radius:20px;padding:18px;display:grid;gap:10px;align-content:start}
-#front h3{font-size:18px}#front ol{padding-left:1.3em;display:grid;gap:6px;font-weight:400;color:#c9dcea;line-height:1.4}
-.lead{background:linear-gradient(120deg,#1c4a68,#0f2233)}.lead p{font-weight:400;color:#c9dcea;line-height:1.45;max-width:62ch}
+#logo{padding:0;border-radius:10px;background:none;line-height:0}
+#setup{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;justify-content:flex-end;padding:14px max(14px,calc(50vw - 430px)) calc(16px + env(safe-area-inset-bottom,0px));background:linear-gradient(#050a12b3,#050a12f2);animation:sin .35s ease}
+#setup svg{width:clamp(110px,34vh,210px);margin:0 0 -2px 18px;overflow:visible;animation:hop .6s cubic-bezier(.2,1.5,.4,1)}
+#setup .who{transform-origin:60px 78px}
+#setup.talk .who{animation:bob .44s ease-in-out infinite alternate}
+#setup .mouth{transform-origin:57px 70px;transform:scaleY(.25)}
+#setup:not(.talk) .mouth,#setup.talk .smile{display:none}
+#setup.talk .mouth{animation:chat .17s ease-in-out infinite alternate}
+#setup .eye{transform-box:fill-box;transform-origin:center;animation:blink 4s infinite}
+#box{position:relative;background:#0f2233;border:2px solid #7fd4ff;border-radius:22px;padding:18px 20px;display:grid;gap:14px;max-height:62vh;overflow:auto}
+#box small{color:#7fd4ff}
+#box p{font-size:clamp(16px,2.6vw,20px);line-height:1.45;overflow-wrap:break-word}
+#box p i{visibility:hidden;font-style:normal}
+@keyframes sin{from{opacity:0}}@keyframes hop{from{transform:translateY(60px) scaleY(.6);opacity:0}}
+@keyframes bob{to{transform:scale(1.02,.97)}}@keyframes chat{to{transform:scaleY(1)}}
+@keyframes blink{0%,94%,100%{transform:none}97%{transform:scaleY(.1)}}
+@media(prefers-reduced-motion:reduce){#setup,#setup *{animation:none!important}}
 footer{position:fixed;left:0;right:0;bottom:0;display:flex;gap:14px;align-items:center;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:#070b12f2;font-size:12px;z-index:5;white-space:nowrap;overflow:hidden}
 #clock{margin-right:auto;color:#9fb6c8}
 footer u{display:inline-block;width:22px;height:22px;line-height:22px;border-radius:50%;text-align:center;text-decoration:none;color:#06121d;margin-right:5px}
 .card:hover,.card:focus,.card:active{outline:0;transform:scale(1.05);z-index:1;box-shadow:0 0 0 2px #eaf6ff,0 0 0 5px #7fd4ff,0 0 0 7px #132638,0 10px 30px 7px #7fd4ff55}
 </style>
 <header>
-<svg width="34" height="34" viewBox="0 0 120 120" aria-hidden="true"><rect width="120" height="120" rx="28" fill="#132638"/><path d="M22 78L60 30 98 78Z" fill="#eaf6ff"/><path d="M60 30 98 78H68Z" fill="#7fd4ff"/><rect x="22" y="87" width="76" height="6" rx="3" fill="#7fd4ff"/></svg>
+<button id="logo" aria-label="Open setup" onclick="setup()"><svg width="34" height="34" viewBox="0 0 120 120" aria-hidden="true"><rect width="120" height="120" rx="28" fill="#132638"/><path d="M22 78L60 30 98 78Z" fill="#eaf6ff"/><path d="M60 30 98 78H68Z" fill="#7fd4ff"/><rect x="22" y="87" width="76" height="6" rx="3" fill="#7fd4ff"/></svg></button>
 <strong>TUNDRA</strong>
-<div id="tabs"><button data-t="lib">Library</button><button data-t="com">Community</button><button data-t="front">Frontends</button></div>
+<div id="tabs"><button data-t="lib">Library</button><button data-t="com">Community</button></div>
 <button class="round" aria-label="Search" onclick="search()">⌕</button>
 <button class="round" aria-label="Add game" onclick="show('add')">+</button>
 </header>
@@ -59,10 +72,10 @@ const btn=(text,onclick,cls='')=>el('button',{textContent:text,onclick,className
 function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
 function paint(e,g){const s=g&&(g.cover||g.image),h=hue(g?String(g.title):'Tundra');e.style.backgroundImage=s?'url('+JSON.stringify(s)+')':`linear-gradient(135deg,hsl(${h} 60% 38%),hsl(${(h+60)%360} 55% 14%))`}
 function show(t){tab=t;editing=null;if(t=='com')T.community();draw();scrollTo(0,0);if(t=='add')$('url').focus()}
-function search(){if(tab=='add'||tab=='front'||editing)show('lib');$('q').hidden=!$('q').hidden;if($('q').hidden){$('q').value='';draw()}else $('q').focus()}
+function search(){if(tab=='add'||editing)show('lib');$('q').hidden=!$('q').hidden;if($('q').hidden){$('q').value='';draw()}else $('q').focus()}
 function catalog(l){shared=l;draw()}
-function render(){if(!editing&&tab!='add')draw()}
-function back(){$('q').hidden=true;$('q').value='';show('lib')}
+function render(){if(waiting)waiting();if(!editing&&tab!='add')draw()}
+function back(){if($('setup'))return undo();$('q').hidden=true;$('q').value='';show('lib')}
 function hero(box,g){
  paint(box,g);
  box.replaceChildren(el('small',{textContent:g?(g.url?'Web game':'Saved on this device'):'Your HTML games, one place'}),el('h1',{textContent:g?g.title:'Add your first game'}),
@@ -78,7 +91,6 @@ function draw(){
  const v=$('view'),old=document.activeElement&&document.activeElement.dataset.id;
  document.querySelectorAll('#tabs button').forEach(b=>{b.className=b.dataset.t==tab?'on':'';b.onclick=()=>show(b.dataset.t)});
  if(tab=='add')return addScreen(v);
- if(tab=='front')return frontScreen(v);
  const mine=JSON.parse(T.games()),q=$('q').value.toLowerCase(),list=(tab=='lib'?mine.slice().reverse():shared).filter(g=>String(g.title).toLowerCase().includes(q));
  const grid=el('div',{id:'grid'});
  if(tab=='lib'){
@@ -91,17 +103,58 @@ function draw(){
  }
  if(old){const c=v.querySelector(`[data-id="${old}"]`);if(c)c.focus({preventScroll:true})}
 }
-function step(d){const t=['lib','com','front'],i=t.indexOf(tab);show(t[Math.max(0,Math.min(2,(i<0?0:i)+d))])}
-function frontScreen(v){
- const f=T.folder(),box=(name,steps,...more)=>el('section',{},el('h3',{textContent:name}),el('ol',{},...steps.map(s=>el('li',{textContent:s}))),...more);
- v.replaceChildren(el('div',{className:'lead'},el('h1',{textContent:'Play from your frontend',style:'font-size:26px'}),
-  el('p',{textContent:f?'Games folder: '+f+'. Every game you add, rename or delete here is updated there too.':'Make a folder named html inside your ROMs folder and choose it here. Tundra puts every game from your library in it, ready for your frontend.'}),
-  el('div',{className:'row'},btn(f?'Change folder':'Choose folder',()=>T.pickFolder(),f?'':'go'),...(f?[btn('Update now',()=>T.syncNow(),'go')]:[]))),
- el('div',{id:'front'},
-  box('Cocoon',['Open Settings, then Library & data, then +','Scroll to the end and pick Import Custom Platform','Choose Tundra-platform.json in html/setup','Set its games folder to html']),
-  box('iiSU',['Press the button below and pick emuladores.json from Android/media/com.iisulauncher/ iiSULauncher/Emuladores','In iiSU, open Settings, then Updates, and import emuladores.json from html/setup','Scan your ROMs folder'],btn('Prepare iiSU file',()=>T.iisu())),
-  box('Daijish\u014d',['Open Settings, then Library, then Import Platform','Choose Tundra-platform.json in html/setup','Add the html folder to it and sync'])));
+// ---- First-time setup: the mountain talks the player through it ----
+let trail=[],typing,waiting=null;
+const guides={
+ Cocoon:['Now open Cocoon. Go to Settings, then Library & data, and press +.','Scroll all the way down, pick Import Custom Platform, and choose Tundra-platform.json. It is in html, inside the setup folder.','Last one: set the games folder for HTML Games to your html folder.'],
+ iiSU:['PREPARE','Now open iiSU. Go to Settings, then Updates, and import emuladores.json from html, inside the setup folder.','Last one: scan your ROMs folder in iiSU.'],
+ 'Daijish\u014d':['Now open Daijish\u014d. Go to Settings, then Library, then Import Platform.','Choose Tundra-platform.json. It is in html, inside the setup folder.','Last one: add your html folder to HTML Games, then sync.']
+};
+function setup(){
+ if($('setup'))return;
+ const d=el('div',{id:'setup'});
+ d.setAttribute('role','dialog');d.setAttribute('aria-label','Tundra setup');
+ d.innerHTML='<svg viewBox="18 26 84 52" aria-hidden="true"><g class="who"><path d="M22 78L60 30 98 78Z" fill="#eaf6ff"/><path d="M60 30 98 78H68Z" fill="#7fd4ff"/><circle class="eye" cx="49" cy="61" r="3.2" fill="#0b1622"/><circle class="eye" cx="65" cy="61" r="3.2" fill="#0b1622"/><ellipse class="mouth" cx="57" cy="70" rx="4.2" ry="3.6" fill="#0b1622"/><path class="smile" d="M52 68Q57 73.5 62 68" fill="none" stroke="#0b1622" stroke-width="2" stroke-linecap="round"/></g></svg><div id="box"></div>';
+ document.body.append(d);trail=[];go(hello);
 }
+function go(f){trail.push(f);f()}
+function undo(){trail.pop();if(trail.length)trail[trail.length-1]();else leave()}
+function leave(){clearTimeout(typing);waiting=null;T.setSeen();$('setup').remove();show('lib')}
+function say(text,opts,label){
+ clearTimeout(typing);waiting=null;
+ const d=$('setup'),shown=el('span'),rest=el('i',{textContent:text}),p=el('p',{},shown,rest);
+ p.setAttribute('aria-label',text);
+ $('box').replaceChildren(...(label?[el('small',{textContent:label})]:[]),p,el('div',{className:'row'},...opts.map(([t,f],i)=>btn(t,f,i?'':'go'))));
+ $('box').querySelector('button').focus({preventScroll:true});
+ let n=matchMedia('(prefers-reduced-motion: reduce)').matches?text.length:0;
+ (function type(){
+  if(!$('intro'))n++; // wait for the opening animation to finish
+  shown.textContent=text.slice(0,n);rest.textContent=text.slice(n);
+  d.classList.toggle('talk',n>0&&n<text.length);
+  if(n<text.length)typing=setTimeout(type,/[.!?,]/.test(text[n-1]||'')?150:22);
+ })();
+}
+function hello(){say('Hi! I am Tundra. I play HTML games on your handheld. Want me to connect to your frontend, so you can launch games from there?',[["Let's do it",()=>go(which)],['Skip',leave]])}
+function which(){say('Which frontend do you use?',[...Object.keys(guides).map(n=>[n,()=>go(()=>folderStep(n))]),['None',()=>go(noFrontend)]])}
+function folderStep(n){
+ const f=T.folder(),next=()=>go(()=>guideStep(n,0));
+ if(f)return say('Your games folder is '+f+'. Shall we keep it?',[['Keep it',()=>{T.syncNow();next()}],['Change it',()=>{T.pickFolder();waiting=null}]],n);
+ say(n+', nice choice! I need a folder to put your games in. Press the button, open your ROMs folder, make a new folder named html, and choose it.',[['Choose folder',()=>T.pickFolder()],['Back',undo]],n);
+ waiting=()=>{if(T.folder()){waiting=null;trail.pop();next()}};
+}
+function guideStep(n,i){
+ const steps=guides[n],text=steps[i],label=n+'  \u2022  Step '+(i+1)+' of '+steps.length,next=()=>go(i+1<steps.length?()=>guideStep(n,i+1):finished);
+ if(text=='PREPARE')return say('iiSU needs to learn my name first. Press the button and choose emuladores.json. It is in Android, media, com.iisulauncher, iiSULauncher, Emuladores.',[['Choose file',()=>T.iisu()],['Back',undo]],label);
+ say(text,[[i+1<steps.length?'Next':'Done',next],['Back',undo]],label);
+}
+function iisuReady(error){
+ if(!$('setup'))return;
+ if(error)say('Hmm, that did not work. '+error,[['Try again',()=>T.iisu()],['Back',undo]],'iiSU');
+ else go(()=>guideStep('iiSU',1));
+}
+const ending=[['Add a game',()=>{leave();show('add')}],['Finish',()=>leave()]];
+function finished(){say('All set! Every game you add here will show up in your frontend after it scans again. To leave a game, press Select and Start together. Tap my logo any time to see me again.',ending)}
+function noFrontend(){say('No problem, you can play everything right here. To leave a game, press Select and Start together. If you get a frontend later, tap my logo.',ending)}
 function addScreen(v){
  const url=el('input',{id:'url',placeholder:'Paste a game link'}),code=el('textarea',{rows:5,placeholder:'Or paste HTML code'});
  const file=el('input',{type:'file',accept:'text/html',onchange:()=>file.files[0]&&file.files[0].text().then(h=>{T.addHtml(h);show('lib')})});
@@ -118,8 +171,8 @@ async function controls(g){
  scrollTo(0,0);grid.firstChild.focus();
 }
 function move(dx,dy){
- const a=document.activeElement,f=[...document.querySelectorAll('button,input,textarea')].filter(x=>x.offsetParent);
- if(!f.includes(a))return f.length&&($('view').querySelector('button')||f[0]).focus();
+ const a=document.activeElement,f=[...($('setup')||document).querySelectorAll('button,input,textarea')].filter(x=>x.offsetParent);
+ if(!f.includes(a))return f.length&&(!$('setup')&&$('view').querySelector('button')||f[0]).focus();
  const mid=e=>{const r=e.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]},[x,y]=mid(a);
  let best,score=1e9;
  for(const e of f){const[p,q]=mid(e),along=(p-x)*dx+(q-y)*dy,off=Math.abs((p-x)*dy)+Math.abs((q-y)*dx);if(e!=a&&along>4&&along+off*2<score){best=e;score=along+off*2}}
@@ -127,8 +180,8 @@ function move(dx,dy){
 }
 document.addEventListener('keydown',e=>{
  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
- const act={Escape:back,F1:()=>show('add'),F2:search,PageUp:()=>step(-1),PageDown:()=>step(1)}[e.key];
- if(act){e.preventDefault();act()}
+ const act={Escape:back,F1:()=>show('add'),F2:search,PageUp:()=>show('lib'),PageDown:()=>show('com')}[e.key];
+ if(act){e.preventDefault();if(!$('setup')||e.key=='Escape')act()}
  else if(d&&!(d[0]&&/TEXTAREA|INPUT/.test(document.activeElement.tagName))){e.preventDefault();move(...d)}
 });
 setInterval(()=>$('clock').textContent=new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),1000);
@@ -164,4 +217,5 @@ function intro(){
 }
 window.addEventListener('keydown',e=>{const d=document.getElementById('intro');if(d){e.preventDefault();e.stopImmediatePropagation();d.remove()}},true);
 intro();
+if(!T.seen())setup();
 </script>

@@ -58,9 +58,13 @@ public class MainActivity extends Activity {
   }
   void prepareIisu(Uri u) {
     Frontend.WORK.execute(() -> {
-      try { Frontend.iisu(getApplicationContext(), u); toast("Saved as setup/emuladores.json in your games folder"); }
-      catch (Exception e) { toast("Could not prepare it: " + e.getMessage()); }
+      try { Frontend.iisu(getApplicationContext(), u); iisuDone(""); }
+      catch (Exception e) { iisuDone(e instanceof org.json.JSONException ? "That file is not iiSU's emuladores.json." : e.getMessage() + "."); }
     });
+  }
+  void iisuDone(String error) {
+    String js = "iisuReady(" + JSONObject.quote(String.valueOf(error)) + ")";
+    runOnUiThread(() -> web.evaluateJavascript(js, null));
   }
   void pick(Intent i, int req) {
     away = true;
@@ -68,7 +72,7 @@ public class MainActivity extends Activity {
   }
   @Override protected void onRestart() {
     super.onRestart();
-    if (!away) web.evaluateJavascript("window.intro&&intro()", null);
+    if (!away) web.evaluateJavascript("window.intro&&!document.getElementById('setup')&&intro()", null);
     away = false;
   }
   @Override protected void onResume() { super.onResume(); refresh(); }
@@ -84,6 +88,7 @@ public class MainActivity extends Activity {
       case KeyEvent.KEYCODE_BUTTON_R1: k = KeyEvent.KEYCODE_PAGE_DOWN; break;
       default: return super.dispatchKeyEvent(e);
     }
+    if (e.getRepeatCount() > 0) return true; // holding a button must not press twice
     return super.dispatchKeyEvent(new KeyEvent(e.getAction(), k));
   }
   @Override public void onWindowFocusChanged(boolean f) {
@@ -154,6 +159,8 @@ public class MainActivity extends Activity {
       return f.isEmpty() ? "" : String.valueOf(Uri.parse(f).getLastPathSegment()).replaceFirst("^[^:]*:", "");
     }
     @JavascriptInterface public void pickFolder() { pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 2); }
+    @JavascriptInterface public boolean seen() { return !Store.p(MainActivity.this).getString("seen", "").isEmpty(); }
+    @JavascriptInterface public void setSeen() { Store.p(MainActivity.this).edit().putString("seen", "1").apply(); }
     @JavascriptInterface public void syncNow() { sync(); }
     @JavascriptInterface public void iisu() {
       if (folder().isEmpty()) { toast("Choose your games folder first"); return; }
