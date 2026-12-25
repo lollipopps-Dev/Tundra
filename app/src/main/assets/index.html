@@ -32,6 +32,10 @@ h2{font-size:13px;color:#8fa8bb;margin:18px 4px 10px;text-transform:uppercase;le
 #keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 #keys button{display:flex;justify-content:space-between;border-radius:14px}
 #keys b{color:#8fdcff}
+#front{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:14px}
+#front section,.lead{background:#ffffff0d;border-radius:20px;padding:18px;display:grid;gap:10px;align-content:start}
+#front h3{font-size:18px}#front ol{padding-left:1.3em;display:grid;gap:6px;font-weight:400;color:#c9dcea;line-height:1.4}
+.lead{background:linear-gradient(120deg,#1c4a68,#0f2233)}.lead p{font-weight:400;color:#c9dcea;line-height:1.45;max-width:62ch}
 footer{position:fixed;left:0;right:0;bottom:0;display:flex;gap:14px;align-items:center;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:#070b12f2;font-size:12px;z-index:5;white-space:nowrap;overflow:hidden}
 #clock{margin-right:auto;color:#9fb6c8}
 footer u{display:inline-block;width:22px;height:22px;line-height:22px;border-radius:50%;text-align:center;text-decoration:none;color:#06121d;margin-right:5px}
@@ -40,7 +44,7 @@ footer u{display:inline-block;width:22px;height:22px;line-height:22px;border-rad
 <header>
 <svg width="34" height="34" viewBox="0 0 120 120" aria-hidden="true"><rect width="120" height="120" rx="28" fill="#132638"/><path d="M22 78L60 30 98 78Z" fill="#eaf6ff"/><path d="M60 30 98 78H68Z" fill="#7fd4ff"/><rect x="22" y="87" width="76" height="6" rx="3" fill="#7fd4ff"/></svg>
 <strong>TUNDRA</strong>
-<div id="tabs"><button data-t="lib">Library</button><button data-t="com">Community</button></div>
+<div id="tabs"><button data-t="lib">Library</button><button data-t="com">Community</button><button data-t="front">Frontends</button></div>
 <button class="round" aria-label="Search" onclick="search()">⌕</button>
 <button class="round" aria-label="Add game" onclick="show('add')">+</button>
 </header>
@@ -55,7 +59,7 @@ const btn=(text,onclick,cls='')=>el('button',{textContent:text,onclick,className
 function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
 function paint(e,g){const s=g&&(g.cover||g.image),h=hue(g?String(g.title):'Tundra');e.style.backgroundImage=s?'url('+JSON.stringify(s)+')':`linear-gradient(135deg,hsl(${h} 60% 38%),hsl(${(h+60)%360} 55% 14%))`}
 function show(t){tab=t;editing=null;if(t=='com')T.community();draw();scrollTo(0,0);if(t=='add')$('url').focus()}
-function search(){if(tab=='add'||editing)show('lib');$('q').hidden=!$('q').hidden;if($('q').hidden){$('q').value='';draw()}else $('q').focus()}
+function search(){if(tab=='add'||tab=='front'||editing)show('lib');$('q').hidden=!$('q').hidden;if($('q').hidden){$('q').value='';draw()}else $('q').focus()}
 function catalog(l){shared=l;draw()}
 function render(){if(!editing&&tab!='add')draw()}
 function back(){$('q').hidden=true;$('q').value='';show('lib')}
@@ -74,6 +78,7 @@ function draw(){
  const v=$('view'),old=document.activeElement&&document.activeElement.dataset.id;
  document.querySelectorAll('#tabs button').forEach(b=>{b.className=b.dataset.t==tab?'on':'';b.onclick=()=>show(b.dataset.t)});
  if(tab=='add')return addScreen(v);
+ if(tab=='front')return frontScreen(v);
  const mine=JSON.parse(T.games()),q=$('q').value.toLowerCase(),list=(tab=='lib'?mine.slice().reverse():shared).filter(g=>String(g.title).toLowerCase().includes(q));
  const grid=el('div',{id:'grid'});
  if(tab=='lib'){
@@ -85,6 +90,17 @@ function draw(){
   v.replaceChildren(el('h2',{textContent:'Games shared by other players. Pick one to add it.'}),list.length?grid:el('div',{className:'panel',textContent:'No shared games yet.'}));
  }
  if(old){const c=v.querySelector(`[data-id="${old}"]`);if(c)c.focus({preventScroll:true})}
+}
+function step(d){const t=['lib','com','front'],i=t.indexOf(tab);show(t[Math.max(0,Math.min(2,(i<0?0:i)+d))])}
+function frontScreen(v){
+ const f=T.folder(),box=(name,steps,...more)=>el('section',{},el('h3',{textContent:name}),el('ol',{},...steps.map(s=>el('li',{textContent:s}))),...more);
+ v.replaceChildren(el('div',{className:'lead'},el('h1',{textContent:'Play from your frontend',style:'font-size:26px'}),
+  el('p',{textContent:f?'Games folder: '+f+'. Every game you add, rename or delete here is updated there too.':'Make a folder named html inside your ROMs folder and choose it here. Tundra puts every game from your library in it, ready for your frontend.'}),
+  el('div',{className:'row'},btn(f?'Change folder':'Choose folder',()=>T.pickFolder(),f?'':'go'),...(f?[btn('Update now',()=>T.syncNow(),'go')]:[]))),
+ el('div',{id:'front'},
+  box('Cocoon',['Open Settings, then Library & data, then +','Scroll to the end and pick Import Custom Platform','Choose Tundra-platform.json in html/setup','Set its games folder to html']),
+  box('iiSU',['Press the button below and pick emuladores.json from Android/media/com.iisulauncher/ iiSULauncher/Emuladores','In iiSU, open Settings, then Updates, and import emuladores.json from html/setup','Scan your ROMs folder'],btn('Prepare iiSU file',()=>T.iisu())),
+  box('Daijish\u014d',['Open Settings, then Library, then Import Platform','Choose Tundra-platform.json in html/setup','Add the html folder to it and sync'])));
 }
 function addScreen(v){
  const url=el('input',{id:'url',placeholder:'Paste a game link'}),code=el('textarea',{rows:5,placeholder:'Or paste HTML code'});
@@ -111,7 +127,7 @@ function move(dx,dy){
 }
 document.addEventListener('keydown',e=>{
  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
- const act={Escape:back,F1:()=>show('add'),F2:search,PageUp:()=>show('lib'),PageDown:()=>show('com')}[e.key];
+ const act={Escape:back,F1:()=>show('add'),F2:search,PageUp:()=>step(-1),PageDown:()=>step(1)}[e.key];
  if(act){e.preventDefault();act()}
  else if(d&&!(d[0]&&/TEXTAREA|INPUT/.test(document.activeElement.tagName))){e.preventDefault();move(...d)}
 });

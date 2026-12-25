@@ -5,5 +5,6 @@
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>
   <activity android:name=".GameActivity" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"/>
+  <activity android:name=".LaunchActivity" android:exported="true" android:launchMode="singleTask" android:taskAffinity="app.tundra.launch" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"/>
  </application>
 </manifest>

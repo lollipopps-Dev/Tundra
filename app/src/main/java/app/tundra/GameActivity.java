@@ -1,16 +1,18 @@
 package app.tundra;
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.*;
 import android.os.*;
 import android.util.Base64;
 import android.view.*;
 import android.webkit.*;
+import android.widget.Toast;
 import java.io.*;
 import java.util.*;
 import org.json.*;
 
 public class GameActivity extends Activity {
-  WebView web; String id; JSONObject map;
+  WebView web; String id; JSONObject map = new JSONObject();
   final Set<String> held = new HashSet<>();
   final Handler handler = new Handler(Looper.getMainLooper());
   static final Map<String, int[]> KEYS = new HashMap<>(); // name -> {Android keycode, scancode}
@@ -29,15 +31,6 @@ public class GameActivity extends Activity {
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
-    id = getIntent().getStringExtra("id");
-    JSONObject g = Store.find(this, id);
-    if (g == null) { finish(); return; }
-    try {
-      String m = Store.p(this).getString("map_" + id, "");
-      if (m.isEmpty()) m = Store.p(this).getString("map_default", "");
-      if (m.isEmpty()) m = Store.read(getAssets().open("controls.json"));
-      map = new JSONObject(m);
-    } catch (Exception e) { map = new JSONObject(); }
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     web = new WebView(this);
     WebSettings s = web.getSettings();
@@ -49,6 +42,34 @@ public class GameActivity extends Activity {
     web.setWebChromeClient(new WebChromeClient());
     setContentView(web);
     web.requestFocus();
+    open(getIntent());
+  }
+
+  /** Which library game to play. Runs off the UI thread. */
+  String resolve(Intent in) { return in.getStringExtra("id"); }
+
+  void open(Intent in) {
+    new Thread(() -> {
+      String found = resolve(in);
+      runOnUiThread(() -> { if (!isDestroyed()) start(found); });
+    }).start();
+  }
+
+  void start(String found) {
+    JSONObject g = found == null ? null : Store.find(this, found);
+    if (g == null) {
+      Toast.makeText(this, "Tundra could not open this game", Toast.LENGTH_LONG).show();
+      finish(); return;
+    }
+    handler.removeCallbacksAndMessages(null);
+    for (String h : new ArrayList<>(held)) press(h, false);
+    id = found;
+    try {
+      String m = Store.p(this).getString("map_" + id, "");
+      if (m.isEmpty()) m = Store.p(this).getString("map_default", "");
+      if (m.isEmpty()) m = Store.read(getAssets().open("controls.json"));
+      map = new JSONObject(m);
+    } catch (Exception e) { map = new JSONObject(); }
     String url = g.optString("url");
     if (!url.isEmpty()) web.loadUrl(url);
     else try {
@@ -71,6 +92,7 @@ public class GameActivity extends Activity {
     ByteArrayOutputStream o = new ByteArrayOutputStream();
     bmp.compress(Bitmap.CompressFormat.JPEG, 75, o);
     Store.set(this, id, "cover", "data:image/jpeg;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP));
+    Frontend.syncLater(this);
   }
 
   void press(String input, boolean down) {

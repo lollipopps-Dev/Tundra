@@ -1,0 +1,21 @@
+{
+  "shortName": "html",
+  "longName": "HTML Games",
+  "releaseYear": "1993",
+  "releaseDate": "1993-06",
+  "manufacturer": "Web",
+  "retroAchievementsId": "NA",
+  "romExtensions": [".tundra", ".TUNDRA", ".html", ".HTML", ".htm", ".HTM"],
+  "emulators": [
+    {
+      "id": "tundra",
+      "name": "Tundra",
+      "routeType": "uri",
+      "commands": [
+        { "description": "Tundra", "command": "app.tundra/app.tundra.LaunchActivity -a android.intent.action.VIEW -d %ROM_URI% --grant-read-uri-permission" }
+      ],
+      "packages": ["app.tundra"]
+    }
+  ],
+  "selectedEmulatorId": "tundra"
+}

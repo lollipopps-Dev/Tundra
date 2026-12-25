@@ -26,11 +26,17 @@ class Store {
     save(c, a);
   }
   static File file(Context c, String id) { return new File(c.getFilesDir(), id + ".html"); }
-  static String read(InputStream in) throws IOException {
+  static void write(Context c, String id, String html) throws IOException {
+    try (OutputStream o = new FileOutputStream(file(c, id))) { o.write(html.getBytes(StandardCharsets.UTF_8)); }
+  }
+  static synchronized void add(Context c, JSONObject g) { save(c, games(c).put(g)); }
+  static String read(InputStream in) throws IOException { return new String(bytes(in), StandardCharsets.UTF_8); }
+  static byte[] bytes(InputStream in) throws IOException {
+    if (in == null) throw new IOException("Nothing to read");
     try (InputStream s = in; ByteArrayOutputStream o = new ByteArrayOutputStream()) {
       byte[] b = new byte[8192]; int n;
       while ((n = s.read(b)) > 0) { o.write(b, 0, n); if (o.size() > 20_000_000) throw new IOException("Game is over 20 MB"); }
-      return new String(o.toByteArray(), StandardCharsets.UTF_8);
+      return o.toByteArray();
     }
   }
 }

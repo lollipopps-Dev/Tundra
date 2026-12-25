@@ -36,8 +36,35 @@ public class MainActivity extends Activity {
     web.loadUrl("file:///android_asset/index.html");
   }
   @Override protected void onActivityResult(int req, int res, Intent data) {
+    Uri u = res == RESULT_OK && data != null ? data.getData() : null;
+    if (req == 2) { if (u != null) useFolder(u); return; }
+    if (req == 3) { if (u != null) prepareIisu(u); return; }
     if (picker != null) picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
     picker = null;
+  }
+  void useFolder(Uri u) {
+    try {
+      getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+      Store.p(this).edit().putString("folder", u.toString()).remove("exported").apply();
+      sync();
+    } catch (Exception e) { toast("Could not use that folder: " + e.getMessage()); }
+  }
+  void sync() {
+    Frontend.WORK.execute(() -> {
+      try { Frontend.sync(getApplicationContext()); toast("Games folder is up to date"); }
+      catch (Exception e) { toast("Could not update the games folder. Choose it again."); }
+      runOnUiThread(this::refresh);
+    });
+  }
+  void prepareIisu(Uri u) {
+    Frontend.WORK.execute(() -> {
+      try { Frontend.iisu(getApplicationContext(), u); toast("Saved as setup/emuladores.json in your games folder"); }
+      catch (Exception e) { toast("Could not prepare it: " + e.getMessage()); }
+    });
+  }
+  void pick(Intent i, int req) {
+    away = true;
+    runOnUiThread(() -> { try { startActivityForResult(i, req); } catch (Exception e) { toast("This device has no file picker"); } });
   }
   @Override protected void onRestart() {
     super.onRestart();
@@ -74,6 +101,11 @@ public class MainActivity extends Activity {
     return "";
   }
 
+  static String title(String html) {
+    return first(html, "<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)",
+      "<title[^>]*>(.*?)</title>", "<h1[^>]*>([^<]+)</h1>");
+  }
+
   /** Downloads and parses off the UI thread, then adds to the library. */
   void add(String url, String code, String name, String image) {
     new Thread(() -> {
@@ -90,9 +122,7 @@ public class MainActivity extends Activity {
           // Raw code hosts send text/plain: keep a local copy so it runs as a page.
           if (type.startsWith("text/plain")) link = "";
         }
-        String title = !name.isEmpty() ? name : first(html,
-          "<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)",
-          "<title[^>]*>(.*?)</title>", "<h1[^>]*>([^<]+)</h1>");
+        String title = !name.isEmpty() ? name : title(html);
         String cover = !image.isEmpty() ? image : first(html,
           "<meta[^>]+(?:og:image|twitter:image)[\"'][^>]+content=[\"']([^\"']+)",
           "<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+(?:og:image|twitter:image)",
@@ -102,12 +132,11 @@ public class MainActivity extends Activity {
           else if (!cover.startsWith("http")) cover = "";
         }
         String id = "g" + System.currentTimeMillis();
-        if (link.isEmpty()) try (OutputStream o = new FileOutputStream(Store.file(this, id))) {
-          o.write(html.getBytes(StandardCharsets.UTF_8));
-        }
+        if (link.isEmpty()) Store.write(this, id, html);
         JSONObject g = new JSONObject().put("id", id).put("url", link)
           .put("title", title.isEmpty() ? "Untitled game" : title).put("cover", cover);
-        synchronized (Store.class) { Store.save(this, Store.games(this).put(g)); }
+        Store.add(this, g);
+        Frontend.syncLater(this);
         toast("Added " + g.getString("title"));
         runOnUiThread(this::refresh);
       } catch (Exception e) { toast("Could not add: " + e.getMessage()); }
@@ -118,8 +147,18 @@ public class MainActivity extends Activity {
     @JavascriptInterface public String games() { return Store.games(MainActivity.this).toString(); }
     @JavascriptInterface public void addUrl(String u, String name, String img) { add(u.trim(), "", name, img); }
     @JavascriptInterface public void addHtml(String h) { add("", h, "", ""); }
-    @JavascriptInterface public void rename(String id, String t) { Store.set(MainActivity.this, id, "title", t); }
-    @JavascriptInterface public void remove(String id) { Store.set(MainActivity.this, id, null, null); Store.file(MainActivity.this, id).delete(); }
+    @JavascriptInterface public void rename(String id, String t) { Store.set(MainActivity.this, id, "title", t); Frontend.syncLater(MainActivity.this); }
+    @JavascriptInterface public void remove(String id) { Store.set(MainActivity.this, id, null, null); Store.file(MainActivity.this, id).delete(); Frontend.syncLater(MainActivity.this); }
+    @JavascriptInterface public String folder() {
+      String f = Store.p(MainActivity.this).getString("folder", "");
+      return f.isEmpty() ? "" : String.valueOf(Uri.parse(f).getLastPathSegment()).replaceFirst("^[^:]*:", "");
+    }
+    @JavascriptInterface public void pickFolder() { pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), 2); }
+    @JavascriptInterface public void syncNow() { sync(); }
+    @JavascriptInterface public void iisu() {
+      if (folder().isEmpty()) { toast("Choose your games folder first"); return; }
+      pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 3);
+    }
     @JavascriptInterface public void play(String id) { away = true; startActivity(new Intent(MainActivity.this, GameActivity.class).putExtra("id", id)); }
     @JavascriptInterface public String getMap(String id) { return Store.p(MainActivity.this).getString("map_" + id, ""); }
     @JavascriptInterface public void setMap(String id, String json) { Store.p(MainActivity.this).edit().putString("map_" + id, json).apply(); }

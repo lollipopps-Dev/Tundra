@@ -1,0 +1,32 @@
+{
+  "databaseVersion": 14,
+  "revisionNumber": 1,
+  "platform": {
+    "name": "HTML Games",
+    "uniqueId": "tundrahtml",
+    "shortname": "html",
+    "description": "HTML games played with Tundra",
+    "acceptedFilenameRegex": "^(?!(?:\\._|\\.)).*\\.(?:tundra|html|htm)$",
+    "scraperSourceList": [],
+    "boxArtAspectRatioId": 0,
+    "useCustomBoxArtAspectRatio": true,
+    "customBoxArtAspectRatio": "16:9",
+    "screenAspectRatioId": 0,
+    "useCustomScreenAspectRatio": true,
+    "customScreenAspectRatio": "16:9",
+    "retroAchievementsAlias": null,
+    "extra": ""
+  },
+  "playerList": [
+    {
+      "name": "html - Tundra",
+      "uniqueId": "tundrahtml.app.tundra",
+      "description": "Supported extensions: tundra, html, htm",
+      "acceptedFilenameRegex": "^(.*)\\.(?:tundra|html|htm)$",
+      "amStartArguments": "-n app.tundra/app.tundra.LaunchActivity\n -a android.intent.action.VIEW\n -d {file.uri}\n --grant-read-uri-permission",
+      "killPackageProcesses": false,
+      "killPackageProcessesWarning": false,
+      "extra": ""
+    }
+  ]
+}
