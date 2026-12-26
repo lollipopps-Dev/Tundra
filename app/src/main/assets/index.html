@@ -23,7 +23,7 @@ function render(){if(waiting)waiting();if(editing&&$('page')&&!document.querySel
 function back(){if($('setup'))return undo();if(ed&&$('view').contains(document.activeElement)||ed&&editing){if(ed.back())return;return gamePage(editing,'Controls')}$('q').hidden=true;$('q').value='';show('lib')}
 function hero(box,g){
  paint(box,g);
- box.replaceChildren(el('small',{textContent:g?(g.url?'Web game':'Saved on this device'):'Your HTML games, one place'}),el('h1',{textContent:g?g.title:'Add your first game'}),
+ box.replaceChildren(el('small',{textContent:g?NET[netOf(g)][0]+(g.plays?'  \u2022  Played '+g.plays+(g.plays==1?' time':' times'):''):'Your HTML games, one place'}),el('h1',{textContent:g?g.title:'Add your first game'}),
   g?el('div',{className:'row'},btn('▶  Play',()=>T.play(g.id),'go'),btn('Settings',()=>gamePage(g.id)))
    :el('div',{className:'row'},btn('+  Add game',()=>show('add'),'go')));
 }
@@ -61,7 +61,7 @@ function gamePage(id,focus){
   ask(name,el('div',{className:'row'},btn('Save',save,'go'),btn('Cancel',()=>gamePage(id))));
  };
  const remove=()=>ask(el('div',{textContent:'Delete this game?'+(T.folder()?' Its file in your games folder will be deleted too.':'')}),el('div',{className:'row'},btn('Keep it',()=>gamePage(id),'go'),btn('Delete',()=>{T.remove(id);sel=null;show('lib')},'bad')));
- side.append(el('small',{textContent:g.url?'Web game':'Saved on this device'}),el('h1',{textContent:g.title}),btn('\u25b6  Play',()=>T.play(id),'go'),btn('Rename',rename),btn('Controls',()=>controls(g)),btn('Change cover',()=>pick.click()),...(g.url?[btn('Desktop site: '+(g.desktop?'On':'Off'),()=>{T.setDesktop(id,!g.desktop);gamePage(id,'Desktop site')})]:[]),...(T.report(id)?[btn('Problem report',report)]:[]),btn('Delete',remove,'bad'),btn('Back',back),pick);
+ side.append(el('small',{textContent:{'':'Works offline',web:'Needs internet to load',live:'Online play: needs internet and the game\'s own server'}[netOf(g)]}),el('h1',{textContent:g.title}),btn('\u25b6  Play',()=>T.play(id),'go'),btn(g.fav?'\u2605  Remove from favorites':'\u2606  Add to favorites',()=>{T.setFavorite(id,!g.fav);gamePage(id,g.fav?'\u2606':'\u2605')}),btn('Rename',rename),btn('Controls',()=>controls(g)),btn('Change cover',()=>pick.click()),...(g.url?[btn('Desktop site: '+(g.desktop?'On':'Off'),()=>{T.setDesktop(id,!g.desktop);gamePage(id,'Desktop site')})]:[]),...(T.report(id)?[btn('Problem report',report)]:[]),btn('Delete',remove,'bad'),btn('Back',back),pick);
  $('view').replaceChildren(el('div',{id:'page'},art,side));
  scrollTo(0,0);([...side.children].find(b=>focus&&b.textContent.startsWith(focus))||side.querySelector('.go')).focus({preventScroll:true});
 }
@@ -95,21 +95,40 @@ for(const t of ['touchend','touchcancel'])addEventListener(t,()=>{
  if(from!=null&&t=='touchend'&&far>130)rescan();
  if(!scanning)pull.style.transform='';from=null;
 });
+const NET={'':['Offline',''],web:['Needs internet','web'],live:['Online play','live']};
+const netOf=g=>g.net||(g.url?'web':'');
+const FILTERS={All:()=>true,Favorites:g=>g.fav,Offline:g=>!netOf(g),Online:g=>netOf(g)};
+const newest=(a,b)=>b.n-a.n,SORTS={'Recently added':newest,'Recently played':(a,b)=>(b.played||0)-(a.played||0)||newest(a,b),'Most played':(a,b)=>(b.plays||0)-(a.plays||0)||newest(a,b),'A to Z':(a,b)=>String(a.title).localeCompare(String(b.title),undefined,{numeric:true,sensitivity:'base'})};
+let filter='All';
+function gameCard(g,top,row){
+ const [label,kind]=NET[netOf(g)],c=card(g,()=>T.play(g.id),label);
+ c.querySelector('em').className=kind;c.dataset.id=row+g.id;
+ if(g.fav)c.append(el('u',{textContent:'\u2605',ariaLabel:'Favorite'}));
+ holdable(c,()=>T.play(g.id),()=>gamePage(g.id));c.onfocus=()=>{if(sel!=g.id){sel=g.id;hero(top,g)}};
+ return c;
+}
 function draw(){
  const v=$('view'),old=document.activeElement&&document.activeElement.dataset.id;
  document.querySelectorAll('#tabs button').forEach(b=>{b.className=b.dataset.t==tab?'on':'';b.onclick=()=>show(b.dataset.t)});
  if(tab=='add')return addScreen(v);
- const mine=JSON.parse(T.games()),q=$('q').value.toLowerCase(),list=(tab=='lib'?mine.slice().reverse():shared).filter(g=>String(g.title).toLowerCase().includes(q));
+ const mine=JSON.parse(T.games()),q=$('q').value.toLowerCase(),sort=SORTS[T.pref('sort')]?T.pref('sort'):'Recently added',
+  list=tab=='lib'?mine.map((g,n)=>({...g,n})).filter(FILTERS[filter]).filter(g=>String(g.title).toLowerCase().includes(q)).sort(SORTS[sort]):shared.filter(g=>String(g.title).toLowerCase().includes(q));
  const grid=el('div',{id:'grid'});
  if(tab=='lib'){
-  const top=el('section',{id:'hero'});hero(top,list.find(g=>g.id==sel)||list[0]);
-  list.forEach(g=>{const c=card(g,()=>T.play(g.id),g.url?'Web':'Offline');c.dataset.id=g.id;holdable(c,()=>T.play(g.id),()=>gamePage(g.id));c.onfocus=()=>{if(sel!=g.id){sel=g.id;hero(top,g)}};grid.append(c)});
-  v.replaceChildren(top,el('h2',{textContent:`All games (${list.length})  \u2022  pull down to reload`}),grid);
+  const top=el('section',{id:'hero'});hero(top,mine.find(g=>g.id==sel)||list[0]||mine[0]);
+  list.forEach(g=>grid.append(gameCard(g,top,'')));
+  const names=Object.keys(SORTS),bar=el('div',{id:'sort'},...Object.keys(FILTERS).map(f=>{const b=btn(f,()=>{filter=f;draw()},f==filter?'on':'');b.dataset.id='f'+f;return b}));
+  const by=btn('Sort: '+sort,()=>{T.setPref('sort',names[(names.indexOf(sort)+1)%names.length]);draw()});by.dataset.id='by';bar.append(by);
+  const recent=filter=='All'&&!q&&sort!='Recently played'&&mine.length>4?mine.filter(g=>g.played).sort(SORTS['Recently played']).slice(0,4):[];
+  const row=el('div',{id:'grid'},...recent.map(g=>gameCard(g,top,'r')));
+  const empty={Favorites:'No favorites yet. Hold a game and choose Add to favorites.',Offline:'No games that work offline yet.',Online:'No online games yet.'}[filter];
+  v.replaceChildren(top,...(recent.length?[el('h2',{textContent:'Recently played'}),row]:[]),...(mine.length?[bar]:[]),el('h2',{textContent:`${filter=='All'?'All games':filter} (${list.length})  \u2022  pull down to reload`}),
+   mine.length&&!list.length?el('div',{className:'panel',textContent:q?'No games with that name.':empty}):grid);
  }else{
   list.forEach(g=>grid.append(card(g,()=>T.addUrl(g.url,g.title,g.image||''),'+ Get')));
   v.replaceChildren(el('h2',{textContent:'Games shared by other players. Pick one to add it.'}),list.length?grid:el('div',{className:'panel',textContent:'No shared games yet.'}));
  }
- if(old){const c=v.querySelector(`[data-id="${old}"]`);if(c)c.focus({preventScroll:true})}
+ if(old){const c=v.querySelector(`[data-id="${old}"]`)||(old[0]=='r'&&v.querySelector(`[data-id="${old.slice(1)}"]`));if(c)c.focus({preventScroll:true})}
 }
 // ---- First-time setup: the mountain talks the player through it ----
 let trail=[],typing,waiting=null;
@@ -173,7 +192,7 @@ function controls(g){
  ed=editor($('view'),JSON.parse(T.getMap(g.id)),{title:'Controls for '+g.title,save:m=>T.setMap(g.id,JSON.stringify(m)),forAll:m=>T.setMap('default',JSON.stringify(m)),done:()=>gamePage(g.id,'Controls'),said});
 }
 let saidTimer;
-function said(t){let d=$('said');if(!d){d=el('div',{id:'said'});d.setAttribute('role','status');document.body.append(d)}d.textContent=t;d.hidden=false;clearTimeout(saidTimer);saidTimer=setTimeout(()=>d.hidden=true,2600)}
+function said(t){let d=$('said');if(!d){d=el('div',{id:'said'});d.setAttribute('role','status');document.body.append(d)}d.textContent=t;d.hidden=false;clearTimeout(saidTimer);saidTimer=setTimeout(()=>d.hidden=true,2200+t.length*40)}
 /** App settings, from the gear. */
 function options(focus){
  if($('setup'))return;

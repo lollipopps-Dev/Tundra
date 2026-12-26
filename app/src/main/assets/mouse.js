@@ -1,4 +1,4 @@
-/* Runs inside every game page and frame. Turns Tundra's stick and buttons into mouse events,
+/* Runs inside every game page and frame, before the game. Turns Tundra's stick and buttons into mouse events,
    including the "locked" mouse that 3D games use for looking around. Off until a stick is set to Mouse. */
 (()=>{
  if(window.__tundra)return;
@@ -80,5 +80,23 @@
    for(const f of document.querySelectorAll('iframe,frame'))if(f.contentWindow===e.source){lockFrame=d.__tundraLock?f:null;tell(d.__tundraLock);if(top)draw(!lockFrame)}
   }
  },true);
+ // ---- Tell Tundra about live connections (multiplayer), and about servers that never answer ----
+ const report=s=>console.debug('__tundra:'+s),where=u=>{try{return new URL(u,location.href).host}catch(e){return'?'}};
+ if(window.WebSocket)window.WebSocket=new Proxy(window.WebSocket,{construct(T,a,N){
+  report('live');const s=Reflect.construct(T,a,N),h=where(a[0]);let up=false;
+  s.addEventListener('open',()=>{up=true;report('open '+h)});s.addEventListener('close',()=>{if(!up)report('fail '+h)});
+  return s;
+ }});
+ if(window.RTCPeerConnection)window.RTCPeerConnection=new Proxy(window.RTCPeerConnection,{construct(T,a,N){report('live');return Reflect.construct(T,a,N)}});
+ // ---- Older Unity games stop on a "not supported on mobiles" box. Skip it when 3D graphics work. ----
+ let unity;
+ try{Object.defineProperty(window,'UnityLoader',{configurable:true,enumerable:true,get:()=>unity,set(v){
+  unity=v;
+  if(v&&typeof v.compatibilityCheck=='function'&&!v.compatibilityCheck.tundra){
+   const was=v.compatibilityCheck;
+   v.compatibilityCheck=function(game,go,stop){return v.SystemInfo&&v.SystemInfo.hasWebGL&&typeof go=='function'?go():was.apply(this,arguments)};
+   v.compatibilityCheck.tundra=true;
+  }
+ }})}catch(e){}
  Object.defineProperty(window,'__tundra',{value:{act,VERSION}});
 })();

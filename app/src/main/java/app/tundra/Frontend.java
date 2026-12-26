@@ -194,7 +194,7 @@ class Frontend {
       v.drawBitmap(art, new Rect(x, y, x + s, y + s), new Rect(0, 0, z, z), p);
     } else {
       v.drawColor(0xFF132638);
-      p.setColor(0xFFBFEAFF); p.setTextSize(260); p.setTextAlign(Paint.Align.CENTER); p.setFakeBoldText(true);
+      p.setColor(0xFFBFEAFF); p.setTextSize(260); p.setTextAlign(Paint.Align.CENTER); p.setTypeface(Typeface.createFromAsset(c.getAssets(), "TundraPeak.ttf"));
       v.drawText(title.substring(0, title.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT), z / 2f, z / 2f + 92, p);
     }
     v.restore();
@@ -301,6 +301,7 @@ class Frontend {
       String title = MainActivity.title(html);
       g.put("id", id).put("title", title.isEmpty() ? base : title).put("url", "").put("cover", "").put("file", true).put("base", base);
     }
+    if (g.getString("url").isEmpty()) g.put("net", Store.net(html));
     if (g.getString("url").isEmpty()) Store.write(c, id, html); // refreshed each time, so edits to the file show up
     if (Store.find(c, id) == null) Store.add(c, g);
     return id;

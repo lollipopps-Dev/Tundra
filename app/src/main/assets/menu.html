@@ -13,7 +13,7 @@ body{background:#050a12d9;padding:0}
 <script src="ui.js"></script>
 <script>
 let ed=null,timer;
-function said(t){$('said').textContent=t;$('said').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('said').hidden=true,2600)}
+function said(t){$('said').textContent=t;$('said').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('said').hidden=true,2200+t.length*40)}
 function main(focus){
  ed=null;$('m').className='home';
  const map=JSON.parse(G.getMap());

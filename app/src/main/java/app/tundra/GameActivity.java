@@ -22,6 +22,7 @@ public class GameActivity extends Activity {
   final List<String> log = new ArrayList<>(); long began; // what went wrong, for the problem report
   final Set<String> held = new HashSet<>(), raw = new HashSet<>();
   final Handler handler = new Handler(Looper.getMainLooper());
+  volatile boolean went; int refused; boolean talked, warned; // online: loaded files, servers that did not answer, a server that did
   float stickX, stickY; boolean ticking; // the stick that moves the mouse
 
   @Override protected void onCreate(Bundle b) {
@@ -47,7 +48,11 @@ public class GameActivity extends Activity {
         return true;
       }
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-        String mine = id;
+        String mine = id, host = String.valueOf(r.getUrl().getHost());
+        if (mine != null && !went && String.valueOf(r.getUrl().getScheme()).startsWith("http") && !host.endsWith(".tundra.invalid")) {
+          went = true;
+          handler.post(() -> Store.online(GameActivity.this, mine, "web"));
+        }
         if (mine == null || !(mine + ".tundra.invalid").equalsIgnoreCase(r.getUrl().getHost()) || !Zips.dir(GameActivity.this, mine).isDirectory()) return null;
         try {
           WebResourceResponse found = Zips.serve(GameActivity.this, mine, r.getUrl(), r.getRequestHeaders());
@@ -77,6 +82,8 @@ public class GameActivity extends Activity {
     });
     web.setWebChromeClient(new WebChromeClient() {
       @Override public boolean onConsoleMessage(ConsoleMessage m) {
+        String s = String.valueOf(m.message());
+        if (s.startsWith("__tundra:")) { heard(s.substring(9)); return true; }
         if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) note("Error: " + m.message());
         return true;
       }
@@ -92,6 +99,7 @@ public class GameActivity extends Activity {
   void open(Intent in) {
     new Thread(() -> {
       String found = resolve(in);
+      if (found != null) Store.played(this, found);
       runOnUiThread(() -> { if (!isDestroyed()) start(found); });
     }).start();
   }
@@ -106,6 +114,9 @@ public class GameActivity extends Activity {
     handler.removeCallbacksAndMessages(null); ticking = false;
     releaseAll();
     saveReport();
+    if (!online(this) && !(g.optString("net") + g.optString("url")).isEmpty())
+      Toast.makeText(this, "This game needs internet, and you are offline", Toast.LENGTH_LONG).show();
+    went = talked = warned = false; refused = 0;
     id = found; log.clear(); began = SystemClock.uptimeMillis();
     web.getSettings().setUserAgentString(g.optString("desktop").isEmpty() ? null : desktopAgent());
     map = Store.map(this, id);
@@ -116,6 +127,25 @@ public class GameActivity extends Activity {
       web.loadDataWithBaseURL("https://" + id + ".tundra.invalid/", Store.read(new FileInputStream(Store.file(this, id))), "text/html", "utf-8", null);
     } catch (IOException e) { finish(); }
     if (g.optString("cover").isEmpty()) handler.postDelayed(this::snapshot, 8000);
+  }
+
+  static boolean online(android.content.Context c) {
+    try {
+      android.net.ConnectivityManager m = (android.net.ConnectivityManager) c.getSystemService(CONNECTIVITY_SERVICE);
+      return m.getActiveNetwork() != null;
+    } catch (Exception e) { return true; }
+  }
+  /** Messages from mouse.js about live connections: "live" (trying), "open host", "fail host". */
+  void heard(String s) {
+    if (id == null) return;
+    Store.online(this, id, "live");
+    if (s.startsWith("open ")) { talked = true; return; }
+    if (!s.startsWith("fail ")) return;
+    note("Game server did not answer: " + s.substring(5));
+    if (++refused >= 2 && !talked && !warned && online(this)) {
+      warned = true;
+      Toast.makeText(this, "This game's server is not answering. It may be down or closed for good.", Toast.LENGTH_LONG).show();
+    }
   }
 
   /** The same name Chrome gives when "Desktop site" is ticked. */
@@ -145,7 +175,7 @@ public class GameActivity extends Activity {
     StringBuilder o = new StringBuilder(g.optString("title")).append("\nTundra ").append(version).append(", Android ").append(Build.VERSION.RELEASE)
       .append(", ").append(Build.MODEL).append("\nWebView ").append(view).append(", ").append(mem.availMem >> 20).append(" of ").append(mem.totalMem >> 20).append(" MB free")
       .append("\nAdded by ").append(!g.optString("url").isEmpty() ? "link: " + brief(Uri.parse(g.optString("url"))) : g.optString("zip").isEmpty() ? "HTML code or file" : "ZIP")
-      .append("\nDesktop site: ").append(g.optString("desktop").isEmpty() ? "off" : "on").append(", mouse: ").append(map.optString("_mouse", "off"))
+      .append("\nDesktop site: ").append(g.optString("desktop").isEmpty() ? "off" : "on").append(", internet: ").append(online(this) ? "on" : "off").append(", mouse: ").append(map.optString("_mouse", "off"))
       .append("\nPlayed for ").append((SystemClock.uptimeMillis() - began) / 1000).append("s\n");
     for (String s : log) o.append("\n").append(s);
     if (log.isEmpty()) o.append("\nNo problems recorded");

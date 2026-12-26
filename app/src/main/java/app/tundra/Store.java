@@ -37,6 +37,28 @@ class Store {
       return base;
     } catch (Exception e) { return new JSONObject(); }
   }
+  /** Counts a play, for Recently played and Most played. */
+  static synchronized void played(Context c, String id) {
+    JSONArray a = games(c);
+    for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i).optString("id").equals(id)) try {
+      a.optJSONObject(i).put("played", String.valueOf(System.currentTimeMillis())).put("plays", a.optJSONObject(i).optInt("plays") + 1);
+    } catch (JSONException ignored) {}
+    save(c, a);
+  }
+  /** What a game's code says about the internet: "live" (talks to other players or a server), "web" (loads files) or "". */
+  static String net(String html) {
+    if (java.util.regex.Pattern.compile("new\\s+WebSocket|wss?://|socket\\.io|RTCPeerConnection|peerjs|colyseus|photon|firebase|playfab", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html).find()) return "live";
+    if (java.util.regex.Pattern.compile("<(?:script|iframe|link|img|audio|source|embed)\\b[^>]*(?:src|href)\\s*=\\s*[\"']?(?:https?:)?//|UnityLoader\\.instantiate\\([^)]*https?://", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html).find()) return "web";
+    return "";
+  }
+  /** Notes that a game went online. Never takes back what was seen before. */
+  static void online(Context c, String id, String kind) {
+    JSONObject g = find(c, id);
+    if (g == null) return;
+    String now = g.optString("net");
+    if (now.equals(kind) || now.equals("live")) return;
+    set(c, id, "net", kind);
+  }
   static File file(Context c, String id) { return new File(c.getFilesDir(), id + ".html"); }
   static void write(Context c, String id, String html) throws IOException {
     try (OutputStream o = new FileOutputStream(file(c, id))) { o.write(html.getBytes(StandardCharsets.UTF_8)); }

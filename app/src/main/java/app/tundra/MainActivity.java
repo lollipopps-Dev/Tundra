@@ -23,6 +23,7 @@ public class MainActivity extends Activity {
     Store.p(this).edit().remove("job").commit();
     android.widget.TextView wait = new android.widget.TextView(this);
     wait.setText(job.startsWith("backup|") ? "Saving your backup..." : "Restoring your backup...");
+    wait.setTypeface(android.graphics.Typeface.createFromAsset(getAssets(), "TundraPeak.ttf"));
     wait.setTextColor(0xFFEAF6FF); wait.setTextSize(22); wait.setGravity(android.view.Gravity.CENTER); wait.setBackgroundColor(0xFF0B1622);
     setContentView(wait);
     new Thread(() -> {
@@ -110,7 +111,8 @@ public class MainActivity extends Activity {
     if (!away) web.evaluateJavascript("window.intro&&!document.getElementById('setup')&&intro()", null);
     away = false;
   }
-  @Override protected void onResume() { super.onResume(); refresh(); }
+  @Override protected void onResume() { super.onResume(); front = true; refresh(); }
+  @Override protected void onPause() { super.onPause(); front = false; }
   @Override public void onBackPressed() { if (web != null) web.evaluateJavascript("back()", null); }
   @Override public boolean dispatchKeyEvent(KeyEvent e) {
     int k;
@@ -131,7 +133,13 @@ public class MainActivity extends Activity {
     if (f) getWindow().getDecorView().setSystemUiVisibility(5894);
   }
   void refresh() { if (web != null) web.evaluateJavascript("window.render&&render()", null); }
-  void toast(String s) { runOnUiThread(() -> Toast.makeText(this, s, Toast.LENGTH_LONG).show()); }
+  boolean front; // Tundra is on screen, so messages can use its own look
+  void toast(String s) {
+    runOnUiThread(() -> {
+      if (front && web != null) web.evaluateJavascript("said(" + JSONObject.quote(s) + ")", null);
+      else Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    });
+  }
 
   static String first(String html, String... regex) {
     for (String r : regex) {
@@ -224,7 +232,7 @@ public class MainActivity extends Activity {
         String id = "g" + System.currentTimeMillis();
         if (link.isEmpty()) Store.write(this, id, html);
         JSONObject g = new JSONObject().put("id", id).put("url", link)
-          .put("title", title.isEmpty() ? "Untitled game" : title).put("cover", cover);
+          .put("title", title.isEmpty() ? "Untitled game" : title).put("cover", cover).put("net", link.isEmpty() ? Store.net(html) : "web");
         Store.add(this, g);
         Frontend.syncLater(this);
         toast("Added " + g.getString("title"));
@@ -256,6 +264,10 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void rename(String id, String t) { Store.set(MainActivity.this, id, "title", t); Frontend.syncLater(MainActivity.this); }
     @JavascriptInterface public void remove(String id) { Frontend.remove(getApplicationContext(), id); }
     @JavascriptInterface public void setCover(String id, String data) { Store.set(MainActivity.this, id, "cover", data); Frontend.syncLater(MainActivity.this); }
+    @JavascriptInterface public void setFavorite(String id, boolean on) { Store.set(MainActivity.this, id, "fav", on ? "1" : ""); }
+    @JavascriptInterface public String pref(String k) { return Store.p(MainActivity.this).getString("ui_" + k, ""); }
+    @JavascriptInterface public void setPref(String k, String v) { Store.p(MainActivity.this).edit().putString("ui_" + k, v).apply(); }
+    @JavascriptInterface public boolean online() { return GameActivity.online(MainActivity.this); }
     @JavascriptInterface public void setDesktop(String id, boolean on) { Store.set(MainActivity.this, id, "desktop", on ? "1" : ""); }
     @JavascriptInterface public String report(String id) { return Store.p(MainActivity.this).getString("log_" + id, ""); }
     @JavascriptInterface public void copy(String text) {
