@@ -28,7 +28,11 @@ Raise `versionCode` and `versionName` in `app/build.gradle`, and list the change
 Upload a single-file `.html` game to the `games` folder, with an optional cover of the same name. For games hosted elsewhere, add an entry to `games.json`. Only share games you made or are allowed to share.
 
 ## Games Yet To Work
-Due To [{"title": "My Game", "url": "https://example.com/game/", "image": "https://example.com/cover.png"}]
+Due To **Tundra** Being in its Alpha stages, early development, the first ever to introduce **HTML Gaming** in the retro handheld scene, and its lead developer being a beginner there will be some games that wont work, thus we, at **Tundra Team** are making this table to notify users of games tested that were found with glitches or were unplayable:
+| Game Name | Where | Why |
+| --- | --- |
+| 1v1.LOL | Loading Screen | Yet to be discovered |
+
 
 
 
