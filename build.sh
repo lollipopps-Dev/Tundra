@@ -17,7 +17,8 @@ version="$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)"
 tag="v$version"
 # Release page: RELEASE.md with this version and the changes from WHATSNEW.md filled in.
 notes="$RUNNER_TEMP/notes.md"
-sed -e "s/{{VERSION}}/$version/g" -e '/{{WHATS_NEW}}/{r WHATSNEW.md' -e 'd;}' RELEASE.md > "$notes"
+code="$(sed -n "s/.*versionCode \([0-9]*\).*/\1/p" app/build.gradle)"
+sed -e "s/{{VERSION}}/$version/g" -e "s/{{CODE}}/$code/" -e '/{{WHATS_NEW}}/{r WHATSNEW.md' -e 'd;}' RELEASE.md > "$notes"
 if gh release view "$tag" >/dev/null 2>&1; then 
   gh release upload "$tag" tundra.apk --clobber
   gh release edit "$tag" --notes-file "$notes" --prerelease=false --latest

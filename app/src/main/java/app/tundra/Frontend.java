@@ -44,13 +44,17 @@ class Frontend {
     if (u == null) throw new IOException("Could not create " + name);
     return DocumentsContract.getDocumentId(u);
   }
+  interface Body { void write(OutputStream o) throws IOException; }
   static void put(Context c, Uri tree, String dir, String name, byte[] data, Map<String, String> there) throws IOException {
+    put(c, tree, dir, name, (Body) o -> o.write(data), there);
+  }
+  static void put(Context c, Uri tree, String dir, String name, Body body, Map<String, String> there) throws IOException {
     Uri u = there.containsKey(name) ? DocumentsContract.buildDocumentUriUsingTree(tree, there.get(name))
       : DocumentsContract.createDocument(c.getContentResolver(), DocumentsContract.buildDocumentUriUsingTree(tree, dir), "application/octet-stream", name);
     if (u == null) throw new IOException("Could not create " + name);
     try (OutputStream o = c.getContentResolver().openOutputStream(u, "wt")) {
       if (o == null) throw new IOException("Could not write " + name);
-      o.write(data);
+      body.write(o);
     }
   }
   static void drop(Context c, Uri tree, String name, Map<String, String> there) {
@@ -91,7 +95,9 @@ class Frontend {
       if (name == null) continue;
       JSONObject was = old.optJSONObject(id);
       boolean same = was != null && was.optString("name").equals(name);
-      if (!same || !files.containsKey(name + EXT)) {
+      if (!g.optString("zip").isEmpty()) { // many files: the .tundra file is the whole ZIP
+        if (!same || !files.containsKey(name + EXT)) put(c, tree, root, name + EXT, (Body) o -> Zips.pack(c, g, o), files);
+      } else if (!same || !files.containsKey(name + EXT)) {
         JSONObject f = new JSONObject().put("tundra", 1).put("id", id).put("title", g.optString("title")).put("url", g.optString("url"));
         if (art.startsWith("http")) f.put("cover", art);
         // The code travels inside the file, so it still works after a reinstall.
@@ -253,17 +259,16 @@ class Frontend {
       if (s != null) u = s.startsWith("/") ? Uri.fromFile(new File(s)) : Uri.parse(s);
     }
     if (u == null) return null;
-    String file = nameOf(c, u), base = file.replaceAll("\\.[^.]*$", ""), text = null;
-    try { text = Store.read(c.getContentResolver().openInputStream(u)); } catch (Exception ignored) {}
+    String file = nameOf(c, u), base = file.replaceAll("\\.[^.]*$", "");
     try {
-      if (text == null) { // no permission to read it: the file name is enough for games already in the library
-        JSONObject ex = exported(c);
-        for (Iterator<String> it = ex.keys(); it.hasNext();) { String id = it.next(); if (ex.getJSONObject(id).optString("name").equals(base) && Store.find(c, id) != null) return id; }
-        String id = fileId(file);
-        return Store.find(c, id) != null ? id : null;
-      }
+      // Tundra's own files are known by name, which also works without permission to read them.
+      JSONObject ex = exported(c);
+      if (file.toLowerCase(Locale.ROOT).endsWith(EXT)) for (Iterator<String> it = ex.keys(); it.hasNext();) { String id = it.next(); if (ex.getJSONObject(id).optString("name").equals(base) && Store.find(c, id) != null) return id; }
+      InputStream data = null;
+      try { data = c.getContentResolver().openInputStream(u); } catch (Exception ignored) {}
+      if (data == null) { String id = fileId(file); return Store.find(c, id) != null ? id : null; }
       int before = Store.games(c).length();
-      String id = take(c, file, text);
+      String id = take(c, file, data);
       if (Store.games(c).length() > before) syncLater(c);
       return id;
     } catch (Exception e) { return null; }
@@ -272,7 +277,13 @@ class Frontend {
   static String fileId(String file) { return "f" + Integer.toHexString(file.hashCode()); }
 
   /** Puts a game file in the library unless it is already there. Returns its id, or null when it holds no game. */
-  static String take(Context c, String file, String text) throws Exception {
+  static String take(Context c, String file, InputStream stream) throws Exception {
+    BufferedInputStream in = new BufferedInputStream(stream);
+    if (Zips.isZip(in)) {
+      if (Store.find(c, fileId(file)) != null) { in.close(); return fileId(file); }
+      return Zips.add(c, in, fileId(file), file.replaceAll("\\.[^.]*$", "").replace('_', ' ').trim(), "");
+    }
+    String text = Store.read(in);
     String base = file.replaceAll("\\.[^.]*$", ""), id = fileId(file), html = text;
     JSONObject f = null, g = new JSONObject();
     // A .tundra file is normally Tundra's own format, but plain HTML with that ending works too.
@@ -305,16 +316,16 @@ class Frontend {
     for (Iterator<String> it = ex.keys(); it.hasNext();) { String id = it.next(); if (Store.find(c, id) != null) known.add(ex.getJSONObject(id).optString("name") + EXT); }
     int added = 0, bad = 0;
     for (String file : new TreeSet<>(files.keySet())) {
-      if (file.startsWith(".") || known.contains(file) || !file.matches("(?i).+\\.(tundra|html?)")) continue;
+      if (file.startsWith(".") || file.startsWith("Tundra-backup") || known.contains(file) || !file.matches("(?i).+\\.(tundra|html?|zip)") || file.toLowerCase(Locale.ROOT).endsWith(".zip") && Store.find(c, fileId(file)) != null) continue;
       try {
         int before = Store.games(c).length();
-        String id = take(c, file, Store.read(c.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, files.get(file)))));
+        String id = take(c, file, c.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, files.get(file))));
         if (id == null) { bad++; continue; }
         if (Store.games(c).length() == before) continue;
         added++;
         JSONObject g = Store.find(c, id);
         String base = file.replaceAll("\\.[^.]*$", "");
-        if (!g.optBoolean("file")) ex.put(id, new JSONObject().put("name", base)); // now managed like any exported game
+        if (!g.optBoolean("file") && !file.toLowerCase(Locale.ROOT).endsWith(".zip")) ex.put(id, new JSONObject().put("name", base)); // now managed like any exported game
         if (g.optString("cover").isEmpty() && covers.containsKey(base + ".jpg")) {
           byte[] art = Store.bytes(c.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, covers.get(base + ".jpg"))));
           if (art.length < 400_000) Store.set(c, id, "cover", "data:image/jpeg;base64," + Base64.encodeToString(art, Base64.NO_WRAP));
@@ -329,6 +340,7 @@ class Frontend {
   static void remove(Context app, String id) {
     Store.set(app, id, null, null);
     Store.file(app, id).delete();
+    WORK.execute(() -> Zips.delete(Zips.dir(app, id)));
     Store.p(app).edit().remove("map_" + id).remove("log_" + id).apply();
     WORK.execute(() -> {
       try {

@@ -25,6 +25,18 @@ class Store {
     }
     save(c, a);
   }
+  /** The buttons for a game: its own, or the player's default, or Tundra's. */
+  static JSONObject map(Context c, String id) {
+    try {
+      JSONObject base = new JSONObject(read(c.getAssets().open("controls.json")));
+      String m = p(c).getString("map_" + id, "");
+      if (m.isEmpty()) m = p(c).getString("map_default", "");
+      if (m.isEmpty()) return base;
+      JSONObject own = new JSONObject(m);
+      for (java.util.Iterator<String> it = own.keys(); it.hasNext();) { String k = it.next(); base.put(k, own.get(k)); }
+      return base;
+    } catch (Exception e) { return new JSONObject(); }
+  }
   static File file(Context c, String id) { return new File(c.getFilesDir(), id + ".html"); }
   static void write(Context c, String id, String html) throws IOException {
     try (OutputStream o = new FileOutputStream(file(c, id))) { o.write(html.getBytes(StandardCharsets.UTF_8)); }

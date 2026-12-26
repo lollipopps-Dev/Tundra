@@ -17,6 +17,20 @@ public class MainActivity extends Activity {
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
+    String job = Store.p(this).getString("job", "");
+    if (job.isEmpty()) { show(); return; }
+    // A backup or restore was asked for: do it now, before the web view opens the save files.
+    Store.p(this).edit().remove("job").commit();
+    android.widget.TextView wait = new android.widget.TextView(this);
+    wait.setText(job.startsWith("backup|") ? "Saving your backup..." : "Restoring your backup...");
+    wait.setTextColor(0xFFEAF6FF); wait.setTextSize(22); wait.setGravity(android.view.Gravity.CENTER); wait.setBackgroundColor(0xFF0B1622);
+    setContentView(wait);
+    new Thread(() -> {
+      String said = Backup.run(getApplicationContext(), job);
+      runOnUiThread(() -> { if (!isDestroyed()) { show(); toast(said); } });
+    }).start();
+  }
+  void show() {
     web = new WebView(this);
     web.getSettings().setJavaScriptEnabled(true);
     web.getSettings().setAllowFileAccess(true);
@@ -39,6 +53,9 @@ public class MainActivity extends Activity {
   @Override protected void onActivityResult(int req, int res, Intent data) {
     Uri u = res == RESULT_OK && data != null ? data.getData() : null;
     if (req == 2) { if (u != null) useFolder(u); return; }
+    if (req == 4) { if (u != null) importFile(u); return; }
+    if (req == 5) { if (u != null) Backup.schedule(this, "backup", u); return; }
+    if (req == 6) { if (u != null) Backup.schedule(this, "restore", u); return; }
     if (req == 3) { if (u != null) prepareIisu(u); return; }
     if (picker != null) picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
     picker = null;
@@ -89,11 +106,12 @@ public class MainActivity extends Activity {
   }
   @Override protected void onRestart() {
     super.onRestart();
+    if (web == null) return;
     if (!away) web.evaluateJavascript("window.intro&&!document.getElementById('setup')&&intro()", null);
     away = false;
   }
   @Override protected void onResume() { super.onResume(); refresh(); }
-  @Override public void onBackPressed() { web.evaluateJavascript("back()", null); }
+  @Override public void onBackPressed() { if (web != null) web.evaluateJavascript("back()", null); }
   @Override public boolean dispatchKeyEvent(KeyEvent e) {
     int k;
     switch (e.getKeyCode()) {
@@ -112,7 +130,7 @@ public class MainActivity extends Activity {
     super.onWindowFocusChanged(f);
     if (f) getWindow().getDecorView().setSystemUiVisibility(5894);
   }
-  void refresh() { web.evaluateJavascript("window.render&&render()", null); }
+  void refresh() { if (web != null) web.evaluateJavascript("window.render&&render()", null); }
   void toast(String s) { runOnUiThread(() -> Toast.makeText(this, s, Toast.LENGTH_LONG).show()); }
 
   static String first(String html, String... regex) {
@@ -128,6 +146,52 @@ public class MainActivity extends Activity {
       "<title[^>]*>(.*?)</title>", "<h1[^>]*>([^<]+)</h1>");
   }
 
+  /** An HTML or ZIP file the player picked. */
+  void importFile(Uri u) {
+    toast("Adding your game...");
+    new Thread(() -> {
+      try {
+        String file = Frontend.nameOf(this, u), base = file.replaceAll("\\.[^.]*$", "").replace('_', ' ').trim();
+        BufferedInputStream in = new BufferedInputStream(getContentResolver().openInputStream(u));
+        if (!Zips.isZip(in)) {
+          String html = Store.read(in);
+          if (!html.contains("<")) throw new IOException("that is not an HTML or ZIP file");
+          add("", html, title(html).isEmpty() ? base : "", ""); return;
+        }
+        added(Zips.add(this, in, "g" + System.currentTimeMillis(), "", ""), base);
+      } catch (Exception e) { toast("Could not add: " + e.getMessage()); }
+    }).start();
+  }
+  void added(String id, String fallback) {
+    JSONObject g = Store.find(this, id);
+    if (g != null && g.optString("title").equals("Untitled game") && !fallback.isEmpty()) Store.set(this, id, "title", fallback);
+    Frontend.syncLater(this);
+    toast("Added " + (g == null ? "your game" : Store.find(this, id).optString("title")));
+    runOnUiThread(this::refresh);
+  }
+
+  // ---- Updates ----
+  void checkUpdate(boolean asked) {
+    new Thread(() -> {
+      String js;
+      try { JSONObject u = Updater.check(this); js = "updateFound(" + (u == null ? "null" : u) + "," + asked + ")"; }
+      catch (Exception e) { js = asked ? "updateFailed(" + JSONObject.quote("I could not check for updates. " + e.getMessage()) + ")" : ""; }
+      say(js);
+    }).start();
+  }
+  void installUpdate(String url) {
+    if (android.os.Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+      away = true;
+      startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+      say("updatePermission()"); return;
+    }
+    new Thread(() -> {
+      try { Updater.install(getApplicationContext(), url, n -> say("updateProgress(" + n + ")")); away = true; say("updateReady()"); }
+      catch (Exception e) { say("updateFailed(" + JSONObject.quote("The update did not work. " + e.getMessage()) + ")"); }
+    }).start();
+  }
+  void say(String js) { runOnUiThread(() -> { if (web != null && !js.isEmpty()) web.evaluateJavascript(js, null); }); }
+
   /** Downloads and parses off the UI thread, then adds to the library. */
   void add(String url, String code, String name, String image) {
     new Thread(() -> {
@@ -140,7 +204,11 @@ public class MainActivity extends Activity {
           if (c.getResponseCode() >= 400) throw new IOException("Server said " + c.getResponseCode());
           String type = String.valueOf(c.getContentType());
           link = c.getURL().toString();
-          html = Store.read(c.getInputStream());
+          BufferedInputStream in = new BufferedInputStream(c.getInputStream());
+          if (Zips.isZip(in)) {
+            added(Zips.add(this, in, "g" + System.currentTimeMillis(), name, image), Uri.decode(link.replaceAll("[?#].*$", "").replaceAll("^.*/", "").replaceAll("\\.[^.]*$", ""))); return;
+          }
+          html = Store.read(in);
           // Raw code hosts send text/plain: keep a local copy so it runs as a page.
           if (type.startsWith("text/plain")) link = "";
         }
@@ -176,7 +244,7 @@ public class MainActivity extends Activity {
     }
     for (int i = 0; i < files.length(); i++) {
       String n = files.getJSONObject(i).getString("name"), base = n.replaceAll("\\.[^.]*$", "");
-      if (n.matches("(?i).+\\.html?")) all.put(new JSONObject().put("title", base.replaceAll("[_-]+", " ").trim())
+      if (n.matches("(?i).+\\.(html?|zip)")) all.put(new JSONObject().put("title", base.replaceAll("[_-]+", " ").trim())
         .put("url", files.getJSONObject(i).getString("download_url")).put("image", art.containsKey(base) ? art.get(base) : ""));
     }
   }
@@ -196,6 +264,15 @@ public class MainActivity extends Activity {
         toast("Copied");
       });
     }
+    @JavascriptInterface public void pickGame() { pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4); }
+    @JavascriptInterface public void backup() {
+      pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
+        .putExtra(Intent.EXTRA_TITLE, "Tundra-backup-" + new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new java.util.Date()) + ".zip"), 5);
+    }
+    @JavascriptInterface public void restore() { pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 6); }
+    @JavascriptInterface public String version() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; } }
+    @JavascriptInterface public void checkUpdate(boolean asked) { MainActivity.this.checkUpdate(asked); }
+    @JavascriptInterface public void installUpdate(String url) { runOnUiThread(() -> MainActivity.this.installUpdate(url)); }
     @JavascriptInterface public void scan() { MainActivity.this.scan(true); }
     @JavascriptInterface public String folder() {
       String f = Store.p(MainActivity.this).getString("folder", "");
@@ -212,7 +289,7 @@ public class MainActivity extends Activity {
         Uri.parse("content://com.android.externalstorage.documents/document/primary%3AAndroid%2Fmedia%2Fcom.iisulauncher%2FiiSULauncher")), 3);
     }
     @JavascriptInterface public void play(String id) { away = true; startActivity(new Intent(MainActivity.this, GameActivity.class).putExtra("id", id)); }
-    @JavascriptInterface public String getMap(String id) { return Store.p(MainActivity.this).getString("map_" + id, ""); }
+    @JavascriptInterface public String getMap(String id) { return Store.map(MainActivity.this, id).toString(); }
     @JavascriptInterface public void setMap(String id, String json) { Store.p(MainActivity.this).edit().putString("map_" + id, json).apply(); }
     @JavascriptInterface public void community() {
       new Thread(() -> {

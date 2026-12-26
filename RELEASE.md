@@ -54,3 +54,5 @@ More updates coming soon!
 ---
 
 Made With Love By Lollipopps-Dev!
+
+<!-- versionCode:{{CODE}} (Tundra reads this to find updates) -->
