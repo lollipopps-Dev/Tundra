@@ -125,7 +125,14 @@ function draw(){
   v.replaceChildren(top,...(recent.length?[el('h2',{textContent:'Recently played'}),row]:[]),...(mine.length?[bar]:[]),el('h2',{textContent:`${filter=='All'?'All games':filter} (${list.length})  \u2022  pull down to reload`}),
    mine.length&&!list.length?el('div',{className:'panel',textContent:q?'No games with that name.':empty}):grid);
  }else{
-  list.forEach(g=>grid.append(card(g,()=>T.addUrl(g.url,g.title,g.image||''),'+ Get')));
+  // A game the player already has keeps the player's own name and art. Holding it still gets the community copy.
+  const same=t=>String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,''),get=g=>T.addUrl(g.url,g.title,g.image||'');
+  list.forEach(g=>{
+   const own=mine.find(m=>m.from==g.url||m.url&&m.url==g.url)||mine.find(m=>same(m.title)&&same(m.title)==same(g.title));
+   if(!own)return grid.append(card(g,()=>get(g),'+ Get'));
+   const c=card({title:own.title,cover:own.cover||g.image},()=>gamePage(own.id),'In your library');
+   holdable(c,()=>gamePage(own.id),()=>{said('Getting the community copy too');get(g)});grid.append(c);
+  });
   v.replaceChildren(el('h2',{textContent:'Games shared by other players. Pick one to add it.'}),list.length?grid:el('div',{className:'panel',textContent:'No shared games yet.'}));
  }
  if(old){const c=v.querySelector(`[data-id="${old}"]`)||(old[0]=='r'&&v.querySelector(`[data-id="${old.slice(1)}"]`));if(c)c.focus({preventScroll:true})}
@@ -258,16 +265,18 @@ draw();
 @media(prefers-reduced-motion:reduce){#intro *{animation:none!important}#intro{animation-delay:.8s}#intro .au,#intro s{display:none}}
 </style>
 <script>
+function endIntro(){const d=document.getElementById('intro');if(d)d.remove();document.documentElement.classList.remove('playing');T.scrollBar(true)}
 function intro(){
  const old=document.getElementById('intro');if(old)old.remove();
+ T.scrollBar(false);document.documentElement.classList.add('playing'); // no scroll bar over the animation
  const d=document.createElement('div');d.id='intro';
  let snow='';for(let i=0;i<40;i++){const z=1+Math.random()*3;snow+=`<s style="left:${Math.random()*100}%;width:${z}px;height:${z}px;opacity:${z/5};animation-duration:${7-z}s;animation-delay:-${Math.random()*6}s"></s>`}
  d.innerHTML='<div class="au"></div>'+snow+'<svg viewBox="12 20 96 80" aria-hidden="true"><g class="pk"><path d="M22 78L60 30 98 78Z" fill="#eaf6ff"/><path class="ice" d="M60 30L98 78H68Z" fill="#7fd4ff"/></g><rect class="ln" x="22" y="87" width="76" height="6" rx="3" fill="#7fd4ff"/></svg><p>'+document.querySelector('header .word').outerHTML+'</p>';
- d.onclick=()=>d.remove();
- d.addEventListener('animationend',e=>{if(e.animationName=='iout')d.remove()});
+ d.onclick=endIntro;
+ d.addEventListener('animationend',e=>{if(e.animationName=='iout')endIntro()});
  document.body.append(d);
 }
-window.addEventListener('keydown',e=>{const d=document.getElementById('intro');if(d){e.preventDefault();e.stopImmediatePropagation();d.remove()}},true);
+window.addEventListener('keydown',e=>{const d=document.getElementById('intro');if(d){e.preventDefault();e.stopImmediatePropagation();endIntro()}},true);
 intro();
 if(!T.seen())setup();else setTimeout(()=>T.checkUpdate(false),3500);
 </script>

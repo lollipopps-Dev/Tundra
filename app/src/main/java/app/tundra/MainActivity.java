@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
   }
   void show() {
     web = new WebView(this);
+    web.setVerticalScrollBarEnabled(false); web.setHorizontalScrollBarEnabled(false); // back on after the intro
     web.getSettings().setJavaScriptEnabled(true);
     web.getSettings().setAllowFileAccess(true);
     web.getSettings().setAllowFileAccessFromFileURLs(true);
@@ -214,7 +215,9 @@ public class MainActivity extends Activity {
           link = c.getURL().toString();
           BufferedInputStream in = new BufferedInputStream(c.getInputStream());
           if (Zips.isZip(in)) {
-            added(Zips.add(this, in, "g" + System.currentTimeMillis(), name, image), Uri.decode(link.replaceAll("[?#].*$", "").replaceAll("^.*/", "").replaceAll("\\.[^.]*$", ""))); return;
+            String made = Zips.add(this, in, "g" + System.currentTimeMillis(), name, image);
+            if (!name.isEmpty()) Store.set(this, made, "from", url); // remembers the community game, even if renamed later
+            added(made, Uri.decode(link.replaceAll("[?#].*$", "").replaceAll("^.*/", "").replaceAll("\\.[^.]*$", ""))); return;
           }
           html = Store.read(in);
           // Raw code hosts send text/plain: keep a local copy so it runs as a page.
@@ -233,6 +236,7 @@ public class MainActivity extends Activity {
         if (link.isEmpty()) Store.write(this, id, html);
         JSONObject g = new JSONObject().put("id", id).put("url", link)
           .put("title", title.isEmpty() ? "Untitled game" : title).put("cover", cover).put("net", link.isEmpty() ? Store.net(html) : "web");
+        if (!name.isEmpty() && !url.isEmpty()) g.put("from", url);
         Store.add(this, g);
         Frontend.syncLater(this);
         toast("Added " + g.getString("title"));
@@ -268,6 +272,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface public String pref(String k) { return Store.p(MainActivity.this).getString("ui_" + k, ""); }
     @JavascriptInterface public void setPref(String k, String v) { Store.p(MainActivity.this).edit().putString("ui_" + k, v).apply(); }
     @JavascriptInterface public boolean online() { return GameActivity.online(MainActivity.this); }
+    @JavascriptInterface public void scrollBar(boolean on) { runOnUiThread(() -> web.setVerticalScrollBarEnabled(on)); }
     @JavascriptInterface public void setDesktop(String id, boolean on) { Store.set(MainActivity.this, id, "desktop", on ? "1" : ""); }
     @JavascriptInterface public String report(String id) { return Store.p(MainActivity.this).getString("log_" + id, ""); }
     @JavascriptInterface public void copy(String text) {

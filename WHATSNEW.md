@@ -1,5 +1,2 @@
-* **Favorites:** hold a game and choose Add to favorites. A star marks it, and the Favorites button shows only those.
-* **Recently played and sorting:** jump back into your last games, and sort by recently added, recently played, most played or A to Z.
-* **Online games:** Tundra now marks each game as Offline, Needs internet or Online play. It warns you when you are offline, or when a game's server does not answer.
-* **Older Unity games:** the "not supported on mobiles" box no longer stops them from loading.
-* **One look:** Tundra's own font is now used everywhere in the app.
+* **Cleaner intro:** the grey scroll bar no longer shows on the side while the animation plays.
+* **Your art stays yours:** if you already have a game that is in Community, Community now shows your cover and name instead of its own, marks it as "In your library" and opens your game. Hold it if you want the community copy too.

@@ -81,3 +81,4 @@ footer u{display:inline-block;width:22px;height:22px;line-height:22px;border-rad
 .card u{position:absolute;right:10px;top:8px;z-index:1;text-decoration:none;color:#ffd76a;font-size:18px;filter:drop-shadow(0 1px 3px #000)}
 #sort{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
 #sort button{padding:8px 15px;color:#b9cfde}#sort button.on{background:#bfeaff;color:#06121d}#sort button:last-child{margin-left:auto}
+html.playing{overflow:hidden}html.playing::-webkit-scrollbar{display:none}
