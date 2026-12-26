@@ -188,6 +188,14 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void rename(String id, String t) { Store.set(MainActivity.this, id, "title", t); Frontend.syncLater(MainActivity.this); }
     @JavascriptInterface public void remove(String id) { Frontend.remove(getApplicationContext(), id); }
     @JavascriptInterface public void setCover(String id, String data) { Store.set(MainActivity.this, id, "cover", data); Frontend.syncLater(MainActivity.this); }
+    @JavascriptInterface public void setDesktop(String id, boolean on) { Store.set(MainActivity.this, id, "desktop", on ? "1" : ""); }
+    @JavascriptInterface public String report(String id) { return Store.p(MainActivity.this).getString("log_" + id, ""); }
+    @JavascriptInterface public void copy(String text) {
+      runOnUiThread(() -> {
+        ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("Tundra", text));
+        toast("Copied");
+      });
+    }
     @JavascriptInterface public void scan() { MainActivity.this.scan(true); }
     @JavascriptInterface public String folder() {
       String f = Store.p(MainActivity.this).getString("folder", "");

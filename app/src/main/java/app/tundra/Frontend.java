@@ -329,7 +329,7 @@ class Frontend {
   static void remove(Context app, String id) {
     Store.set(app, id, null, null);
     Store.file(app, id).delete();
-    Store.p(app).edit().remove("map_" + id).apply();
+    Store.p(app).edit().remove("map_" + id).remove("log_" + id).apply();
     WORK.execute(() -> {
       try {
         String saved = Store.p(app).getString("folder", "");

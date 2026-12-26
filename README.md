@@ -6,6 +6,9 @@ An HTML game launcher for Android retro handhelds.
 - **Game settings:** hold a game, or hold A on it.
 - **Menus:** D-pad moves, A selects, B goes back.
 
+## A game won't load?
+Hold it, turn on **Desktop site** and try again. If it still gets stuck, hold it and open **Problem report**, then include that text in an issue.
+
 ## Use it with a frontend
 The setup guide opens the first time you start Tundra, and again when you tap the logo. In it, choose a games folder (for example `ROMs/html`). Tundra fills it with one `.tundra` file per game, plus `covers/` and `setup/`.
 

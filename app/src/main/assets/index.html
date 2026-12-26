@@ -59,6 +59,8 @@ h2{font-size:13px;color:#8fa8bb;margin:18px 4px 10px;text-transform:uppercase;le
 #page .ask{background:#ffffff0d;border-radius:18px;padding:14px;display:grid;gap:10px;line-height:1.4}
 #page .ask input{border-radius:14px;width:100%}
 .bad{color:#ffb3a6}
+#page pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace;color:#c9dcea;background:#0006;border-radius:14px;padding:12px;user-select:text}
+#page .side{min-width:0}
 .card{-webkit-touch-callout:none;touch-action:manipulation}
 .card.hold{transform:scale(.95);transition:transform .5s}
 #pull{position:fixed;left:50%;top:-64px;z-index:20;width:52px;height:52px;margin-left:-26px;border-radius:50%;background:#132638;box-shadow:0 6px 24px #000a,0 0 0 2px #7fd4ff;display:grid;place-items:center}
@@ -90,7 +92,7 @@ function paint(e,g){const s=g&&(g.cover||g.image),h=hue(g?String(g.title):'Tundr
 function show(t){tab=t;editing=null;if(t=='com')T.community();draw();scrollTo(0,0);if(t=='add')$('url').focus()}
 function search(){if(tab=='add'||editing)show('lib');$('q').hidden=!$('q').hidden;if($('q').hidden){$('q').value='';draw()}else $('q').focus()}
 function catalog(l){shared=l;draw()}
-function render(){if(waiting)waiting();if(!editing&&tab!='add')draw()}
+function render(){if(waiting)waiting();if(editing&&$('page')&&!document.querySelector('.ask'))return gamePage(editing);if(!editing&&tab!='add')draw()}
 function back(){if($('setup'))return undo();if($('keys')&&editing)return gamePage(editing);$('q').hidden=true;$('q').value='';show('lib')}
 function hero(box,g){
  paint(box,g);
@@ -118,22 +120,23 @@ function holdable(c,play,held){
  c.onkeyup=e=>{if(e.key=='Enter'&&timer){stop();play()}};
  c.onblur=stop;
 }
-function gamePage(id){
+function gamePage(id,focus){
  const g=JSON.parse(T.games()).find(g=>g.id==id);if(!g)return show('lib');
  editing=id;$('q').hidden=true;
  const art=el('div',{className:'art',textContent:g.cover?'':String(g.title)[0]}),side=el('div',{className:'side'});
  paint(art,g);
  const pick=el('input',{type:'file',accept:'image/*',hidden:true,onchange:()=>pick.files[0]&&shrink(pick.files[0],d=>{T.setCover(id,d);gamePage(id)})});
  const ask=(...kids)=>{const b=el('div',{className:'ask'},...kids);side.replaceChildren(el('h1',{textContent:g.title}),b);(b.querySelector('input')||b.querySelector('button')).focus()};
+ const report=()=>{const text=T.report(id);ask(el('div',{className:'row'},btn('Copy',()=>T.copy(text),'go'),btn('Back',()=>gamePage(id,'Problem'))),el('pre',{textContent:text}))};
  const rename=()=>{
   const name=el('input',{value:g.title,maxLength:80}),save=()=>{if(name.value.trim())T.rename(id,name.value.trim());gamePage(id)};
   name.setAttribute('aria-label','Game name');name.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();e.stopPropagation();save()}};
   ask(name,el('div',{className:'row'},btn('Save',save,'go'),btn('Cancel',()=>gamePage(id))));
  };
  const remove=()=>ask(el('div',{textContent:'Delete this game?'+(T.folder()?' Its file in your games folder will be deleted too.':'')}),el('div',{className:'row'},btn('Keep it',()=>gamePage(id),'go'),btn('Delete',()=>{T.remove(id);sel=null;show('lib')},'bad')));
- side.append(el('small',{textContent:g.url?'Web game':'Saved on this device'}),el('h1',{textContent:g.title}),btn('\u25b6  Play',()=>T.play(id),'go'),btn('Rename',rename),btn('Controls',()=>controls(g)),btn('Change cover',()=>pick.click()),btn('Delete',remove,'bad'),btn('Back',back),pick);
+ side.append(el('small',{textContent:g.url?'Web game':'Saved on this device'}),el('h1',{textContent:g.title}),btn('\u25b6  Play',()=>T.play(id),'go'),btn('Rename',rename),btn('Controls',()=>controls(g)),btn('Change cover',()=>pick.click()),...(g.url?[btn('Desktop site: '+(g.desktop?'On':'Off'),()=>{T.setDesktop(id,!g.desktop);gamePage(id,'Desktop site')})]:[]),...(T.report(id)?[btn('Problem report',report)]:[]),btn('Delete',remove,'bad'),btn('Back',back),pick);
  $('view').replaceChildren(el('div',{id:'page'},art,side));
- scrollTo(0,0);side.querySelector('.go').focus({preventScroll:true});
+ scrollTo(0,0);([...side.children].find(b=>focus&&b.textContent.startsWith(focus))||side.querySelector('.go')).focus({preventScroll:true});
 }
 /** Fits a chosen picture into a small JPEG. */
 function shrink(file,ok){

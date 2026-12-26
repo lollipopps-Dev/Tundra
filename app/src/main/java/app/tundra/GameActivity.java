@@ -1,7 +1,9 @@
 package app.tundra;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.Intent;
 import android.graphics.*;
+import android.net.Uri;
 import android.os.*;
 import android.util.Base64;
 import android.view.*;
@@ -13,6 +15,7 @@ import org.json.*;
 
 public class GameActivity extends Activity {
   WebView web; String id; JSONObject map = new JSONObject();
+  final List<String> log = new ArrayList<>(); long began; // what went wrong, for the problem report
   final Set<String> held = new HashSet<>();
   final Handler handler = new Handler(Looper.getMainLooper());
   static final Map<String, int[]> KEYS = new HashMap<>(); // name -> {Android keycode, scancode}
@@ -38,8 +41,35 @@ public class GameActivity extends Activity {
     s.setMediaPlaybackRequiresUserGesture(false);
     s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true);
     s.setAllowFileAccess(false);
-    web.setWebViewClient(new WebViewClient());
-    web.setWebChromeClient(new WebChromeClient());
+    CookieManager.getInstance().setAcceptThirdPartyCookies(web, true); // many games load from a second site
+    web.setWebViewClient(new WebViewClient() {
+      @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+        String scheme = String.valueOf(r.getUrl().getScheme());
+        if (scheme.equals("http") || scheme.equals("https")) return false;
+        note("Blocked a link to another app: " + scheme); // app-store links would replace the game with an error page
+        return true;
+      }
+      @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+        note((r.isForMainFrame() ? "PAGE FAILED: " : "Did not load: ") + brief(r.getUrl()) + " (" + e.getDescription() + ")");
+      }
+      @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
+        note((r.isForMainFrame() ? "PAGE FAILED: " : "Did not load: ") + brief(r.getUrl()) + " (" + e.getStatusCode() + ")");
+      }
+      @Override public void onPageFinished(WebView v, String u) { note("Page opened: " + brief(Uri.parse(u))); }
+      @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+        note(d.didCrash() ? "THE GAME CRASHED" : "THE GAME RAN OUT OF MEMORY");
+        Toast.makeText(GameActivity.this, d.didCrash() ? "The game crashed" : "The game ran out of memory", Toast.LENGTH_LONG).show();
+        saveReport();
+        web = null; v.destroy(); finish();
+        return true; // keeps Tundra itself alive
+      }
+    });
+    web.setWebChromeClient(new WebChromeClient() {
+      @Override public boolean onConsoleMessage(ConsoleMessage m) {
+        if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) note("Error: " + m.message());
+        return true;
+      }
+    });
     setContentView(web);
     web.requestFocus();
     open(getIntent());
@@ -63,7 +93,10 @@ public class GameActivity extends Activity {
     }
     handler.removeCallbacksAndMessages(null);
     for (String h : new ArrayList<>(held)) press(h, false);
-    id = found;
+    saveReport();
+    id = found; log.clear(); began = SystemClock.uptimeMillis();
+    boolean desktop = !g.optString("desktop").isEmpty();
+    web.getSettings().setUserAgentString(desktop ? desktopAgent() : null);
     try {
       String m = Store.p(this).getString("map_" + id, "");
       if (m.isEmpty()) m = Store.p(this).getString("map_default", "");
@@ -76,6 +109,40 @@ public class GameActivity extends Activity {
       web.loadDataWithBaseURL("https://" + id + ".tundra.invalid/", Store.read(new FileInputStream(Store.file(this, id))), "text/html", "utf-8", null);
     } catch (IOException e) { finish(); }
     if (g.optString("cover").isEmpty()) handler.postDelayed(this::snapshot, 8000);
+  }
+
+  /** The same name Chrome gives when "Desktop site" is ticked. */
+  String desktopAgent() {
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/[0-9.]+").matcher(WebSettings.getDefaultUserAgent(this));
+    return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " + (m.find() ? m.group() : "Chrome/140.0.0.0") + " Safari/537.36";
+  }
+
+  /** Address without its query, which can hold private tokens. */
+  static String brief(Uri u) {
+    String s = u.getHost() + u.getPath();
+    return s.length() > 110 ? s.substring(0, 110) + "..." : s;
+  }
+  void note(String s) {
+    s = s.replaceAll("\\?[^\\s)\"']*", "").replaceAll("\\s+", " ");
+    if (s.length() > 220) s = s.substring(0, 220) + "...";
+    if (log.size() < 60 && !log.toString().contains(s)) log.add((SystemClock.uptimeMillis() - began) / 1000 + "s  " + s);
+  }
+  void saveReport() {
+    JSONObject g = id == null ? null : Store.find(this, id);
+    if (g == null) return;
+    String version = "?", view = "?";
+    try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
+    try { if (Build.VERSION.SDK_INT >= 26) view = WebView.getCurrentWebViewPackage().versionName; } catch (Exception ignored) {}
+    ActivityManager.MemoryInfo mem = new ActivityManager.MemoryInfo();
+    ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mem);
+    StringBuilder o = new StringBuilder(g.optString("title")).append("\nTundra ").append(version).append(", Android ").append(Build.VERSION.RELEASE)
+      .append(", ").append(Build.MODEL).append("\nWebView ").append(view).append(", ").append(mem.availMem >> 20).append(" of ").append(mem.totalMem >> 20).append(" MB free")
+      .append("\nAdded by ").append(g.optString("url").isEmpty() ? "HTML code or file" : "link: " + brief(Uri.parse(g.optString("url"))))
+      .append("\nDesktop site: ").append(g.optString("desktop").isEmpty() ? "off" : "on")
+      .append("\nPlayed for ").append((SystemClock.uptimeMillis() - began) / 1000).append("s\n");
+    for (String s : log) o.append("\n").append(s);
+    if (log.isEmpty()) o.append("\nNo problems recorded");
+    Store.p(this).edit().putString("log_" + id, o.toString()).apply();
   }
 
   /** No artwork found: use a real screenshot of the game. */
@@ -96,6 +163,7 @@ public class GameActivity extends Activity {
   }
 
   void press(String input, boolean down) {
+    if (web == null) return;
     if (down ? !held.add(input) : !held.remove(input)) return;
     if (held.contains("SELECT") && held.contains("START")) { finish(); return; }
     String target = map.optString(input, "None");
@@ -133,6 +201,7 @@ public class GameActivity extends Activity {
   }
   @Override protected void onPause() {
     super.onPause();
+    saveReport();
     for (String h : new ArrayList<>(held)) press(h, false);
     if (web != null) web.onPause();
   }

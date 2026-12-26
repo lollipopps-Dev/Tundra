@@ -1,3 +1,4 @@
-* **Game settings:** hold a game, with your finger or the A button, to rename it, change its cover, set its controls or delete it.
-* **Reload your library:** pull down on the Library, or press up at the very top, and Tundra adds any new `.tundra` or `.html` games from your games folder. It also checks each time the app starts.
-* **More files work:** an HTML game saved with a `.tundra` ending now opens too.
+* **Desktop site:** hold a web game and turn this on when it won't load or only shows its phone version.
+* **Problem report:** if a game gets stuck, hold it and open the report to see what failed. You can copy it and share it when asking for help.
+* **Better compatibility:** games that load from more than one site should work more often, and links to app stores no longer interrupt a game.
+* If a game crashes or runs out of memory, Tundra now tells you and stays open.
