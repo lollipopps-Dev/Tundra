@@ -107,7 +107,7 @@ class Frontend {
       int hash = art.hashCode();
       if (!art.isEmpty() && !(same && was.optInt("art") == hash && covers.containsKey(name + ".jpg"))) {
         try {
-          Bitmap b = picture(art);
+          Bitmap b = picture(c, art);
           if (b != null) {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             b.compress(Bitmap.CompressFormat.JPEG, 90, o);
@@ -181,21 +181,21 @@ class Frontend {
 
   /** Square icon with the Tundra outline. Games without a picture get their first letter. */
   static byte[] framed(Context c, Bitmap art, String title) throws IOException {
-    int z = 512;
+    int z = 1024;
     Bitmap out = Bitmap.createBitmap(z, z, Bitmap.Config.ARGB_8888);
     Canvas v = new Canvas(out);
     Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     v.save();
     Path shape = new Path();
-    shape.addRoundRect(new RectF(6, 6, z - 6, z - 6), 34, 34, Path.Direction.CW);
+    shape.addRoundRect(new RectF(12, 12, z - 12, z - 12), 68, 68, Path.Direction.CW);
     v.clipPath(shape);
     if (art != null) {
       int s = Math.min(art.getWidth(), art.getHeight()), x = (art.getWidth() - s) / 2, y = (art.getHeight() - s) / 2;
       v.drawBitmap(art, new Rect(x, y, x + s, y + s), new Rect(0, 0, z, z), p);
     } else {
       v.drawColor(0xFF132638);
-      p.setColor(0xFFBFEAFF); p.setTextSize(260); p.setTextAlign(Paint.Align.CENTER); p.setTypeface(Typeface.createFromAsset(c.getAssets(), "TundraPeak.ttf"));
-      v.drawText(title.substring(0, title.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT), z / 2f, z / 2f + 92, p);
+      p.setColor(0xFFBFEAFF); p.setTextSize(520); p.setTextAlign(Paint.Align.CENTER); p.setTypeface(Typeface.createFromAsset(c.getAssets(), "TundraPeak.ttf"));
+      v.drawText(title.substring(0, title.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT), z / 2f, z / 2f + 184, p);
     }
     v.restore();
     byte[] b = asset(c, "iisu_border.png");
@@ -222,10 +222,10 @@ class Frontend {
       JSONObject g = games.getJSONObject(i), was = old.optJSONObject(g.getString("id"));
       String id = g.getString("id"), name = names.containsKey(id) ? names.get(id) : g.optString("base"), art = g.optString("cover");
       if (name == null || name.isEmpty()) continue;
-      int hash = art.hashCode();
+      int hash = (art + "#1024").hashCode(); // icons are 1024 pixels wide since 0.0.10
       if (was == null || !was.optString("name").equals(name) || was.optInt("art") != hash) {
         String spot = folder(c, tree, dir, name, folders);
-        put(c, tree, spot, "icon.png", framed(c, picture(art), name), children(c, tree, spot));
+        put(c, tree, spot, "icon.png", framed(c, picture(c, art), name), children(c, tree, spot));
       }
       now.put(id, new JSONObject().put("name", name).put("art", hash));
     }
@@ -233,10 +233,10 @@ class Frontend {
   }
 
   /** The cover as a picture, or null when there is none or it cannot be loaded. */
-  static Bitmap picture(String art) {
+  static Bitmap picture(Context c, String art) {
     try {
       if (art.isEmpty()) return null;
-      byte[] raw = art.startsWith("data:") ? Base64.decode(art.substring(art.indexOf(',') + 1), Base64.DEFAULT) : Store.bytes(new URL(art).openStream());
+      byte[] raw = art.startsWith("covers/") ? Store.bytes(new FileInputStream(new File(c.getFilesDir(), art))) : art.startsWith("data:") ? Base64.decode(art.substring(art.indexOf(',') + 1), Base64.DEFAULT) : Store.bytes(new URL(art).openStream());
       return BitmapFactory.decodeByteArray(raw, 0, raw.length);
     } catch (Exception e) { return null; }
   }
@@ -329,7 +329,7 @@ class Frontend {
         if (!g.optBoolean("file") && !file.toLowerCase(Locale.ROOT).endsWith(".zip")) ex.put(id, new JSONObject().put("name", base)); // now managed like any exported game
         if (g.optString("cover").isEmpty() && covers.containsKey(base + ".jpg")) {
           byte[] art = Store.bytes(c.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, covers.get(base + ".jpg"))));
-          if (art.length < 400_000) Store.set(c, id, "cover", "data:image/jpeg;base64," + Base64.encodeToString(art, Base64.NO_WRAP));
+          Art.save(c, id, art, false);
         }
       } catch (Exception e) { bad++; }
     }
@@ -341,6 +341,7 @@ class Frontend {
   static void remove(Context app, String id) {
     Store.set(app, id, null, null);
     Store.file(app, id).delete();
+    Art.clear(app, id, null);
     WORK.execute(() -> Zips.delete(Zips.dir(app, id)));
     Store.p(app).edit().remove("map_" + id).remove("log_" + id).apply();
     WORK.execute(() -> {

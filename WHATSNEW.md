@@ -1,4 +1,4 @@
-* **No more fog:** pressing a button no longer puts a haze over the whole screen.
-* **Community covers come first:** when a game in your library is also in Community and has a cover there, that cover replaces the automatic one, in Tundra and in your frontends. A cover you chose yourself with Change cover always stays.
-* **No double games:** Community marks games you already have as "In your library" and opens yours. Hold one if you want another copy.
-* **Cleaner intro:** the grey scroll bar no longer shows on the side while the animation plays.
+* **Community loads more reliably:** Tundra now tries again, uses a second address if GitHub is busy, and remembers the last list for when you are offline. If it still fails, it says why and has a Try again button.
+* **Sharper covers:** Community covers are kept in full quality, up to 4K. Smaller ones are enlarged to at least 1080p. Covers you choose and automatic ones are sharper too.
+* **Sharper iiSU icons:** game icons with the Tundra outline are now twice as large.
+* **Right internet labels:** games added in older versions now get the correct Offline or Needs internet label.

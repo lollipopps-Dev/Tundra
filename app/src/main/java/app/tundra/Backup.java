@@ -48,7 +48,7 @@ class Backup {
       for (String s : SAVES) { File f = new File(c.getDataDir(), s); if (f.isDirectory()) Zips.tree(z, f, "saves/" + s); }
     }
   }
-  static boolean game(File f) { return f.getName().matches("zip_[A-Za-z0-9]+|[A-Za-z0-9]+\\.html"); }
+  static boolean game(File f) { return f.getName().matches("covers|zip_[A-Za-z0-9]+|[A-Za-z0-9]+\\.html"); }
 
   static void restore(Context c, InputStream in) throws Exception {
     if (in == null) throw new IOException("the file could not be opened");

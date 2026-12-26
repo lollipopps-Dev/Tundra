@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
     });
     setContentView(web);
     web.loadUrl("file:///android_asset/index.html");
+    Frontend.WORK.execute(() -> Store.checkNet(getApplicationContext()));
     art(true);
     scan(false);
   }
@@ -251,17 +252,32 @@ public class MainActivity extends Activity {
   }
 
   static volatile JSONArray known = new JSONArray(); // the last Community list seen
-  JSONArray loadCommunity() throws Exception {
-    String link = getString(R.string.catalog);
-    JSONArray all = new JSONArray(Store.read(new URL(link).openStream()));
-    try { shared(link, all); } catch (Exception ignored) {} // games.json still works without the folder
-    return known = all;
+  static volatile long knownAt;
+
+  /** The Community list: straight from the repository, else the copy made with the latest release, else the last one that worked. */
+  static JSONArray loadCommunity(android.content.Context c) throws Exception {
+    if (known.length() > 0 && System.currentTimeMillis() - knownAt < 60000) return known; // GitHub limits how often we may ask
+    String link = c.getString(R.string.catalog);
+    JSONArray all = null; Exception why = null; boolean folder = false;
+    try { all = new JSONArray(Store.read(Net.open(link))); } catch (Exception e) { why = e; } // unreachable, or a typo in games.json
+    try { JSONArray files = new JSONArray(); shared(link, files); folder = true; if (all == null) all = new JSONArray(); for (int i = 0; i < files.length(); i++) all.put(files.getJSONObject(i)); }
+    catch (Exception e) { if (why == null) why = e; }
+    if (!folder) try { all = new JSONArray(Store.read(Net.open("https://github.com/" + Updater.releases(c) + "/releases/latest/download/community.json"))); folder = true; } catch (Exception ignored) {}
+    File saved = new File(c.getFilesDir(), "community.json");
+    if (folder) {
+      known = all; knownAt = System.currentTimeMillis();
+      try (OutputStream o = new FileOutputStream(saved)) { o.write(all.toString().getBytes(StandardCharsets.UTF_8)); }
+      return all;
+    }
+    if (saved.exists()) return known = new JSONArray(Store.read(new FileInputStream(saved)));
+    if (all != null && all.length() > 0) return known = all;
+    throw why == null ? new IOException("no answer") : why;
   }
   /** Gives games their Community covers, then updates the frontends. */
   void art(boolean fetch) {
     android.content.Context app = getApplicationContext();
     Frontend.WORK.execute(() -> {
-      try { if (fetch) loadCommunity(); } catch (Exception ignored) {} // offline: keep what we have
+      try { if (fetch) loadCommunity(app); } catch (Exception ignored) {} // offline: keep what we have
       if (Art.apply(app, known) == 0) return;
       try { Frontend.sync(app); } catch (Exception ignored) {}
       runOnUiThread(this::refresh);
@@ -271,7 +287,7 @@ public class MainActivity extends Activity {
   /** Adds every game in the repository's games folder. Title and cover come from the file names. */
   static void shared(String link, JSONArray all) throws Exception {
     String[] p = link.split("/"); // https://raw.githubusercontent.com/owner/repo/branch/games.json
-    JSONArray files = new JSONArray(Store.read(new URL("https://api.github.com/repos/" + p[3] + "/" + p[4] + "/contents/games?ref=" + p[5]).openStream()));
+    JSONArray files = new JSONArray(Store.read(Net.open("https://api.github.com/repos/" + p[3] + "/" + p[4] + "/contents/games?ref=" + p[5])));
     java.util.Map<String, JSONObject> art = new java.util.HashMap<>();
     for (int i = 0; i < files.length(); i++) {
       String n = files.getJSONObject(i).getString("name");
@@ -285,15 +301,32 @@ public class MainActivity extends Activity {
   }
 
   class Bridge {
-    @JavascriptInterface public String games() { return Store.games(MainActivity.this).toString(); }
+    @JavascriptInterface public String games() {
+      JSONArray a = Store.games(MainActivity.this);
+      String at = Uri.fromFile(getFilesDir()) + "/";
+      for (int i = 0; i < a.length(); i++) for (String k : new String[]{"cover", "thumb"}) {
+        JSONObject g = a.optJSONObject(i);
+        if (g.optString(k).startsWith("covers/")) try { g.put(k, at + g.optString(k)); } catch (JSONException ignored) {}
+      }
+      return a.toString();
+    }
     @JavascriptInterface public void addUrl(String u, String name, String img) { add(u.trim(), "", name, img); }
     @JavascriptInterface public void addHtml(String h) { add("", h, "", ""); }
     @JavascriptInterface public void rename(String id, String t) { Store.set(MainActivity.this, id, "title", t); Frontend.syncLater(MainActivity.this); }
     @JavascriptInterface public void remove(String id) { Frontend.remove(getApplicationContext(), id); }
-    @JavascriptInterface public void setCover(String id, String data) { Store.set(MainActivity.this, id, "cover", data); Store.set(MainActivity.this, id, "coverBy", "me"); Frontend.syncLater(MainActivity.this); }
+    @JavascriptInterface public void setCover(String id, String data) {
+      Store.set(MainActivity.this, id, "coverBy", "me");
+      Frontend.WORK.execute(() -> {
+        try {
+          if (!Art.save(getApplicationContext(), id, android.util.Base64.decode(data.substring(data.indexOf(',') + 1), 0), false)) throw new IOException("that is not a picture");
+          Frontend.sync(getApplicationContext());
+        } catch (Exception | OutOfMemoryError e) { toast("Could not use that picture: " + e.getMessage()); }
+        runOnUiThread(MainActivity.this::refresh);
+      });
+    }
     /** Forgets the chosen cover: Community's is used again, or a new screenshot on the next play. */
     @JavascriptInterface public void autoCover(String id) {
-      for (String k : new String[]{"cover", "coverBy", "coverFrom"}) Store.set(MainActivity.this, id, k, "");
+      for (String k : new String[]{"cover", "thumb", "coverBy", "coverFrom"}) Store.set(MainActivity.this, id, k, "");
       Frontend.syncLater(MainActivity.this); art(true);
     }
     @JavascriptInterface public void setFavorite(String id, boolean on) { Store.set(MainActivity.this, id, "fav", on ? "1" : ""); }
@@ -339,11 +372,14 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void community() {
       new Thread(() -> {
         try {
-          JSONArray all = loadCommunity();
+          JSONArray all = loadCommunity(getApplicationContext());
           art(false);
           String list = all.toString();
           runOnUiThread(() -> web.evaluateJavascript("catalog(" + list + ")", null));
-        } catch (Exception e) { toast("Community library unavailable"); }
+        } catch (Exception e) {
+          boolean net = GameActivity.online(MainActivity.this);
+          say("communityFailed(" + JSONObject.quote(net ? "I could not reach the Community on GitHub (" + e.getMessage() + ")." : "You are offline. Community needs internet the first time.") + ")");
+        }
       }).start();
     }
   }

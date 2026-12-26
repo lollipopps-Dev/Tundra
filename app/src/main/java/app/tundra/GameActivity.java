@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.graphics.*;
 import android.net.Uri;
 import android.os.*;
-import android.util.Base64;
 import android.view.*;
 import android.webkit.*;
 import android.widget.FrameLayout;
@@ -187,19 +186,22 @@ public class GameActivity extends Activity {
   void snapshot() {
     if (web == null) return;
     if (open) { handler.postDelayed(this::snapshot, 5000); return; }
-    Bitmap bmp = Bitmap.createBitmap(960, 540, Bitmap.Config.ARGB_8888);
+    Bitmap bmp = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888);
     if (Build.VERSION.SDK_INT >= 26) PixelCopy.request(getWindow(), bmp, r -> { if (r == PixelCopy.SUCCESS) keep(bmp); }, handler);
     else if (web.getWidth() > 0) {
       Canvas c = new Canvas(bmp);
-      c.scale(960f / web.getWidth(), 540f / web.getHeight());
+      c.scale(1920f / web.getWidth(), 1080f / web.getHeight());
       web.draw(c); keep(bmp);
     }
   }
   void keep(Bitmap bmp) {
-    ByteArrayOutputStream o = new ByteArrayOutputStream();
-    bmp.compress(Bitmap.CompressFormat.JPEG, 75, o);
-    Store.set(this, id, "cover", "data:image/jpeg;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP));
-    Frontend.syncLater(this);
+    String mine = id; android.content.Context app = getApplicationContext();
+    Frontend.WORK.execute(() -> {
+      JSONObject g = Store.find(app, mine);
+      if (g == null || !g.optString("cover").isEmpty()) return; // a better one arrived meanwhile
+      try { Art.save(app, mine, bmp); } catch (IOException ignored) {}
+    });
+    Frontend.syncLater(app);
   }
 
   // ---- Pause menu ----

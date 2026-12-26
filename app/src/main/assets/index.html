@@ -15,10 +15,11 @@
 <script>
 let ed=null,tab='lib',shared=[],sel=null,editing=null;
 function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
-function paint(e,g){const s=g&&(g.cover||g.image),h=hue(g?String(g.title):'Tundra');e.style.backgroundImage=s?'url('+JSON.stringify(s)+')':`linear-gradient(135deg,hsl(${h} 60% 38%),hsl(${(h+60)%360} 55% 14%))`}
+function paint(e,g){const s=g&&(g.cover||g.image),h=hue(g?String(g.title):'Tundra');e.style.backgroundImage=s?'url('+JSON.stringify(s)+')'+(g.thumb&&g.thumb!=s?',url('+JSON.stringify(g.thumb)+')':''):`linear-gradient(135deg,hsl(${h} 60% 38%),hsl(${(h+60)%360} 55% 14%))`}
 function show(t){tab=t;editing=null;ed=null;if(t=='com')T.community();draw();scrollTo(0,0);if(t=='add')$('url').focus()}
 function search(){if(tab=='add'||editing)show('lib');$('q').hidden=!$('q').hidden;if($('q').hidden){$('q').value='';draw()}else $('q').focus()}
-function catalog(l){shared=l;draw()}
+let loaded=false;
+function catalog(l){shared=l;loaded=true;failed='';draw()}
 function render(){if(waiting)waiting();if(editing&&$('page')&&!document.querySelector('.ask'))return gamePage(editing);if(!editing&&tab!='add')draw()}
 function back(){if($('setup'))return undo();if(ed&&$('view').contains(document.activeElement)||ed&&editing){if(ed.back())return;return gamePage(editing,'Controls')}$('q').hidden=true;$('q').value='';show('lib')}
 function hero(box,g){
@@ -27,10 +28,12 @@ function hero(box,g){
   g?el('div',{className:'row'},btn('▶  Play',()=>T.play(g.id),'go'),btn('Settings',()=>gamePage(g.id)))
    :el('div',{className:'row'},btn('+  Add game',()=>show('add'),'go')));
 }
+let failed='';
+function communityFailed(t){failed=t;if(tab=='com')draw()}
 function card(g,click,badge){
  const c=el('button',{className:'card',onclick:click},el('em',{textContent:badge}),el('span',{textContent:g.title}));
  if(!(g.cover||g.image))c.append(el('i',{textContent:String(g.title)[0]}));
- paint(c,g);return c;
+ paint(c,g.thumb?{title:g.title,cover:g.thumb}:g);return c;
 }
 const HOLD=550;
 /** Press plays; holding (finger or A) opens the game's settings. */
@@ -68,8 +71,8 @@ function gamePage(id,focus){
 /** Fits a chosen picture into a small JPEG. */
 function shrink(file,ok){
  const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{
-  const k=Math.min(1,960/Math.max(i.width,i.height)),c=el('canvas',{width:Math.round(i.width*k),height:Math.round(i.height*k)});
-  c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.82))};i.src=r.result};
+  const k=Math.min(1,3840/Math.max(i.width,i.height)),c=el('canvas',{width:Math.round(i.width*k),height:Math.round(i.height*k)});
+  c.getContext('2d').drawImage(i,0,0,c.width,c.height);ok(c.toDataURL('image/jpeg',.92))};i.src=r.result};
  r.readAsDataURL(file);
 }
 // ---- Pull down (or press up at the very top) to look for new games ----
@@ -130,10 +133,10 @@ function draw(){
   list.forEach(g=>{
    const own=mine.find(m=>m.from==g.url||m.url&&m.url==g.url)||mine.find(m=>same(m.title)&&same(m.title)==same(g.title));
    if(!own)return grid.append(card(g,()=>get(g),'+ Get'));
-   const c=card({title:own.title,cover:own.coverBy=='me'&&own.cover||g.image||own.cover},()=>gamePage(own.id),'In your library');
+   const c=card({title:own.title,cover:own.coverBy=='me'&&own.cover||g.image||own.cover,thumb:own.coverBy=='me'||own.coverFrom?own.thumb:''},()=>gamePage(own.id),'In your library');
    holdable(c,()=>gamePage(own.id),()=>{said('Getting the community copy too');get(g)});grid.append(c);
   });
-  v.replaceChildren(el('h2',{textContent:'Games shared by other players. Pick one to add it.'}),list.length?grid:el('div',{className:'panel',textContent:'No shared games yet.'}));
+  v.replaceChildren(el('h2',{textContent:'Games shared by other players. Pick one to add it.'}),list.length?grid:el('div',{className:'panel'},el('div',{textContent:failed||(loaded?q?'No games with that name.':'No shared games yet.':'Loading...')}),...(failed?[btn('Try again',()=>{failed='';loaded=false;T.community();draw()},'go')]:[])));
  }
  if(old){const c=v.querySelector(`[data-id="${old}"]`)||(old[0]=='r'&&v.querySelector(`[data-id="${old.slice(1)}"]`));if(c)c.focus({preventScroll:true})}
 }

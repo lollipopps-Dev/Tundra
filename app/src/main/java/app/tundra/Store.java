@@ -51,6 +51,16 @@ class Store {
     if (java.util.regex.Pattern.compile("<(?:script|iframe|link|img|audio|source|embed)\\b[^>]*(?:src|href)\\s*=\\s*[\"']?(?:https?:)?//|UnityLoader\\.instantiate\\([^)]*https?://", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html).find()) return "web";
     return "";
   }
+  /** Works out the internet label for games added before Tundra had one. */
+  static void checkNet(Context c) {
+    JSONArray a = games(c);
+    for (int i = 0; i < a.length(); i++) {
+      JSONObject g = a.optJSONObject(i);
+      String id = g.optString("id");
+      if (g.has("net") || !g.optString("url").isEmpty() || !file(c, id).exists()) continue;
+      try { set(c, id, "net", net(read(new FileInputStream(file(c, id))))); } catch (IOException ignored) {}
+    }
+  }
   /** Notes that a game went online. Never takes back what was seen before. */
   static void online(Context c, String id, String kind) {
     JSONObject g = find(c, id);
