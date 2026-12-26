@@ -1,4 +1,7 @@
 # Tundra
+<p align="center">
+  <img src="LogoTundra" alt="Tundra logo" width="600">
+</p>
 An HTML game launcher for Android retro handhelds.
 
 - **Download:** `tundra.apk` from Releases.
