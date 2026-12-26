@@ -27,4 +27,13 @@ Raise `versionCode` and `versionName` in `app/build.gradle`, and list the change
 ## Community library
 Upload a single-file `.html` game to the `games` folder, with an optional cover of the same name. For games hosted elsewhere, add an entry to `games.json`. Only share games you made or are allowed to share.
 
-    [{"title": "My Game", "url": "https://example.com/game/", "image": "https://example.com/cover.png"}]
+## Games Yet To Work
+Due To [{"title": "My Game", "url": "https://example.com/game/", "image": "https://example.com/cover.png"}]
+
+
+
+
+
+
+
+
