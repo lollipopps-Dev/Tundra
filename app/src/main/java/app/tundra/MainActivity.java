@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
   }
   void show() {
     web = new WebView(this);
+    if (android.os.Build.VERSION.SDK_INT >= 26) web.setDefaultFocusHighlightEnabled(false); // Android would tint the whole screen on a button press
     web.setVerticalScrollBarEnabled(false); web.setHorizontalScrollBarEnabled(false); // back on after the intro
     web.getSettings().setJavaScriptEnabled(true);
     web.getSettings().setAllowFileAccess(true);
@@ -50,6 +51,7 @@ public class MainActivity extends Activity {
     });
     setContentView(web);
     web.loadUrl("file:///android_asset/index.html");
+    art(true);
     scan(false);
   }
   @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -83,6 +85,7 @@ public class MainActivity extends Activity {
     Frontend.WORK.execute(() -> {
       try {
         int[] r = Frontend.scan(getApplicationContext());
+        if (r[0] > 0) art(false);
         String bad = r[1] == 0 ? "" : r[1] == 1 ? ". 1 file could not be read" : ". " + r[1] + " files could not be read";
         if (asked || r[0] > 0) toast((r[0] == 0 ? "No new games" : r[0] == 1 ? "Found 1 new game" : "Found " + r[0] + " new games") + bad);
       } catch (Exception e) { if (asked) toast("Could not read your games folder. Tap the Tundra logo to choose it again."); }
@@ -175,6 +178,7 @@ public class MainActivity extends Activity {
     JSONObject g = Store.find(this, id);
     if (g != null && g.optString("title").equals("Untitled game") && !fallback.isEmpty()) Store.set(this, id, "title", fallback);
     Frontend.syncLater(this);
+    art(false);
     toast("Added " + (g == null ? "your game" : Store.find(this, id).optString("title")));
     runOnUiThread(this::refresh);
   }
@@ -239,25 +243,44 @@ public class MainActivity extends Activity {
         if (!name.isEmpty() && !url.isEmpty()) g.put("from", url);
         Store.add(this, g);
         Frontend.syncLater(this);
+        art(false);
         toast("Added " + g.getString("title"));
         runOnUiThread(this::refresh);
       } catch (Exception e) { toast("Could not add: " + e.getMessage()); }
     }).start();
   }
 
+  static volatile JSONArray known = new JSONArray(); // the last Community list seen
+  JSONArray loadCommunity() throws Exception {
+    String link = getString(R.string.catalog);
+    JSONArray all = new JSONArray(Store.read(new URL(link).openStream()));
+    try { shared(link, all); } catch (Exception ignored) {} // games.json still works without the folder
+    return known = all;
+  }
+  /** Gives games their Community covers, then updates the frontends. */
+  void art(boolean fetch) {
+    android.content.Context app = getApplicationContext();
+    Frontend.WORK.execute(() -> {
+      try { if (fetch) loadCommunity(); } catch (Exception ignored) {} // offline: keep what we have
+      if (Art.apply(app, known) == 0) return;
+      try { Frontend.sync(app); } catch (Exception ignored) {}
+      runOnUiThread(this::refresh);
+    });
+  }
+
   /** Adds every game in the repository's games folder. Title and cover come from the file names. */
   static void shared(String link, JSONArray all) throws Exception {
     String[] p = link.split("/"); // https://raw.githubusercontent.com/owner/repo/branch/games.json
     JSONArray files = new JSONArray(Store.read(new URL("https://api.github.com/repos/" + p[3] + "/" + p[4] + "/contents/games?ref=" + p[5]).openStream()));
-    java.util.Map<String, String> art = new java.util.HashMap<>();
+    java.util.Map<String, JSONObject> art = new java.util.HashMap<>();
     for (int i = 0; i < files.length(); i++) {
       String n = files.getJSONObject(i).getString("name");
-      if (n.matches("(?i).+\\.(png|jpe?g|webp)")) art.put(n.replaceAll("\\.[^.]*$", ""), files.getJSONObject(i).getString("download_url"));
+      if (n.matches("(?i).+\\.(png|jpe?g|webp)")) art.put(n.replaceAll("\\.[^.]*$", ""), files.getJSONObject(i));
     }
     for (int i = 0; i < files.length(); i++) {
       String n = files.getJSONObject(i).getString("name"), base = n.replaceAll("\\.[^.]*$", "");
       if (n.matches("(?i).+\\.(html?|zip)")) all.put(new JSONObject().put("title", base.replaceAll("[_-]+", " ").trim())
-        .put("url", files.getJSONObject(i).getString("download_url")).put("image", art.containsKey(base) ? art.get(base) : ""));
+        .put("url", files.getJSONObject(i).getString("download_url")).put("image", art.containsKey(base) ? art.get(base).getString("download_url") : "").put("sha", art.containsKey(base) ? art.get(base).optString("sha") : ""));
     }
   }
 
@@ -267,7 +290,12 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void addHtml(String h) { add("", h, "", ""); }
     @JavascriptInterface public void rename(String id, String t) { Store.set(MainActivity.this, id, "title", t); Frontend.syncLater(MainActivity.this); }
     @JavascriptInterface public void remove(String id) { Frontend.remove(getApplicationContext(), id); }
-    @JavascriptInterface public void setCover(String id, String data) { Store.set(MainActivity.this, id, "cover", data); Frontend.syncLater(MainActivity.this); }
+    @JavascriptInterface public void setCover(String id, String data) { Store.set(MainActivity.this, id, "cover", data); Store.set(MainActivity.this, id, "coverBy", "me"); Frontend.syncLater(MainActivity.this); }
+    /** Forgets the chosen cover: Community's is used again, or a new screenshot on the next play. */
+    @JavascriptInterface public void autoCover(String id) {
+      for (String k : new String[]{"cover", "coverBy", "coverFrom"}) Store.set(MainActivity.this, id, k, "");
+      Frontend.syncLater(MainActivity.this); art(true);
+    }
     @JavascriptInterface public void setFavorite(String id, boolean on) { Store.set(MainActivity.this, id, "fav", on ? "1" : ""); }
     @JavascriptInterface public String pref(String k) { return Store.p(MainActivity.this).getString("ui_" + k, ""); }
     @JavascriptInterface public void setPref(String k, String v) { Store.p(MainActivity.this).edit().putString("ui_" + k, v).apply(); }
@@ -311,9 +339,8 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void community() {
       new Thread(() -> {
         try {
-          String link = getString(R.string.catalog);
-          JSONArray all = new JSONArray(Store.read(new URL(link).openStream()));
-          try { shared(link, all); } catch (Exception ignored) {} // games.json still works without the folder
+          JSONArray all = loadCommunity();
+          art(false);
           String list = all.toString();
           runOnUiThread(() -> web.evaluateJavascript("catalog(" + list + ")", null));
         } catch (Exception e) { toast("Community library unavailable"); }

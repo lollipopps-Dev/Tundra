@@ -4,4 +4,5 @@ Put an `.html` game, or a `.zip` for a game made of many files, in this folder a
 
 - The file name is the title: `Sky Hopper.html` shows as "Sky Hopper".
 - For a cover, add a picture with the same name: `Sky Hopper.png` or `Sky Hopper.jpg`.
+- That cover also replaces the automatic one for everybody who already has a game with the same name.
 - Only share games you made or have permission to share.

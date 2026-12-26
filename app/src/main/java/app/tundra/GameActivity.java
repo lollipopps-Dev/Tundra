@@ -31,6 +31,7 @@ public class GameActivity extends Activity {
     try { mouseJs = Store.read(getAssets().open("mouse.js")); } catch (IOException ignored) {}
     root = new FrameLayout(this);
     web = new WebView(this);
+    if (android.os.Build.VERSION.SDK_INT >= 26) web.setDefaultFocusHighlightEnabled(false); // Android would tint the whole screen on a button press
     root.addView(web);
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setDatabaseEnabled(true);
@@ -209,6 +210,7 @@ public class GameActivity extends Activity {
     releaseAll();
     if (menu == null) {
       menu = new WebView(this);
+      if (android.os.Build.VERSION.SDK_INT >= 26) menu.setDefaultFocusHighlightEnabled(false); // Android would tint the whole screen on a button press
       WebSettings s = menu.getSettings();
       s.setJavaScriptEnabled(true); s.setAllowFileAccess(true);
       menu.setBackgroundColor(0);

@@ -61,7 +61,7 @@ function gamePage(id,focus){
   ask(name,el('div',{className:'row'},btn('Save',save,'go'),btn('Cancel',()=>gamePage(id))));
  };
  const remove=()=>ask(el('div',{textContent:'Delete this game?'+(T.folder()?' Its file in your games folder will be deleted too.':'')}),el('div',{className:'row'},btn('Keep it',()=>gamePage(id),'go'),btn('Delete',()=>{T.remove(id);sel=null;show('lib')},'bad')));
- side.append(el('small',{textContent:{'':'Works offline',web:'Needs internet to load',live:'Online play: needs internet and the game\'s own server'}[netOf(g)]}),el('h1',{textContent:g.title}),btn('\u25b6  Play',()=>T.play(id),'go'),btn(g.fav?'\u2605  Remove from favorites':'\u2606  Add to favorites',()=>{T.setFavorite(id,!g.fav);gamePage(id,g.fav?'\u2606':'\u2605')}),btn('Rename',rename),btn('Controls',()=>controls(g)),btn('Change cover',()=>pick.click()),...(g.url?[btn('Desktop site: '+(g.desktop?'On':'Off'),()=>{T.setDesktop(id,!g.desktop);gamePage(id,'Desktop site')})]:[]),...(T.report(id)?[btn('Problem report',report)]:[]),btn('Delete',remove,'bad'),btn('Back',back),pick);
+ side.append(el('small',{textContent:{'':'Works offline',web:'Needs internet to load',live:'Online play: needs internet and the game\'s own server'}[netOf(g)]}),el('h1',{textContent:g.title}),btn('\u25b6  Play',()=>T.play(id),'go'),btn(g.fav?'\u2605  Remove from favorites':'\u2606  Add to favorites',()=>{T.setFavorite(id,!g.fav);gamePage(id,g.fav?'\u2606':'\u2605')}),btn('Rename',rename),btn('Controls',()=>controls(g)),btn('Change cover',()=>pick.click()),...(g.coverBy=='me'?[btn('Use automatic cover',()=>{T.autoCover(id);gamePage(id,'Change cover')})]:[]),...(g.url?[btn('Desktop site: '+(g.desktop?'On':'Off'),()=>{T.setDesktop(id,!g.desktop);gamePage(id,'Desktop site')})]:[]),...(T.report(id)?[btn('Problem report',report)]:[]),btn('Delete',remove,'bad'),btn('Back',back),pick);
  $('view').replaceChildren(el('div',{id:'page'},art,side));
  scrollTo(0,0);([...side.children].find(b=>focus&&b.textContent.startsWith(focus))||side.querySelector('.go')).focus({preventScroll:true});
 }
@@ -125,12 +125,12 @@ function draw(){
   v.replaceChildren(top,...(recent.length?[el('h2',{textContent:'Recently played'}),row]:[]),...(mine.length?[bar]:[]),el('h2',{textContent:`${filter=='All'?'All games':filter} (${list.length})  \u2022  pull down to reload`}),
    mine.length&&!list.length?el('div',{className:'panel',textContent:q?'No games with that name.':empty}):grid);
  }else{
-  // A game the player already has keeps the player's own name and art. Holding it still gets the community copy.
+  // A game the player already has opens from here. Its cover is Community's, unless the player chose one. Holding it gets another copy.
   const same=t=>String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,''),get=g=>T.addUrl(g.url,g.title,g.image||'');
   list.forEach(g=>{
    const own=mine.find(m=>m.from==g.url||m.url&&m.url==g.url)||mine.find(m=>same(m.title)&&same(m.title)==same(g.title));
    if(!own)return grid.append(card(g,()=>get(g),'+ Get'));
-   const c=card({title:own.title,cover:own.cover||g.image},()=>gamePage(own.id),'In your library');
+   const c=card({title:own.title,cover:own.coverBy=='me'&&own.cover||g.image||own.cover},()=>gamePage(own.id),'In your library');
    holdable(c,()=>gamePage(own.id),()=>{said('Getting the community copy too');get(g)});grid.append(c);
   });
   v.replaceChildren(el('h2',{textContent:'Games shared by other players. Pick one to add it.'}),list.length?grid:el('div',{className:'panel',textContent:'No shared games yet.'}));
