@@ -77,7 +77,7 @@ footer u{display:inline-block;width:22px;height:22px;line-height:22px;border-rad
 .card:hover,.card:focus,.card:active{outline:0;transform:scale(1.05);z-index:1;box-shadow:0 0 0 2px #eaf6ff,0 0 0 5px #7fd4ff,0 0 0 7px #132638,0 10px 30px 7px #7fd4ff55}
 #said{position:fixed;left:50%;bottom:60px;transform:translateX(-50%);z-index:60;background:#0f2233;border:1px solid #7fd4ff;border-radius:99px;padding:10px 18px;max-width:92vw}
 #options button{text-align:left}#options p{font-weight:400;line-height:1.45}
-.card em.web{color:#8fd8ff;background:#0b2436d9}.card em.live{color:#d9b8ff;background:#24163dd9}
+.card em.both{color:#8ff0e0;background:#0b2f33d9}.card em.web{color:#8fd8ff;background:#0b2436d9}.card em.live{color:#d9b8ff;background:#24163dd9}
 .card u{position:absolute;right:10px;top:8px;z-index:1;text-decoration:none;color:#ffd76a;font-size:18px;filter:drop-shadow(0 1px 3px #000)}
 #sort{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
 #sort button{padding:8px 15px;color:#b9cfde}#sort button.on{background:#bfeaff;color:#06121d}#sort .by{margin-left:auto}

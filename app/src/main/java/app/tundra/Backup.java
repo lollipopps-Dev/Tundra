@@ -93,6 +93,7 @@ class Backup {
       JSONArray games = info.getJSONArray("games");
       JSONObject maps = info.getJSONObject("maps");
       for (int i = 0; i < games.length(); i++) if (!games.getJSONObject(i).getString("id").matches("[A-Za-z0-9]{1,40}")) throw new IOException("this backup is damaged");
+      for (int i = 0; i < games.length(); i++) games.getJSONObject(i).remove("saved"); // the browser's copies of a game's files are not in the backup
       // Everything was read successfully: swap it in.
       Zips.delete(undo(c));
       step(c, 1);

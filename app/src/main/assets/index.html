@@ -12,8 +12,9 @@
 <main id="view"></main>
 <footer><span id="clock"></span><span><u style="background:#8fe38f">A</u>Select</span><span>Hold A Settings</span><span><u style="background:#ff8f7a">B</u>Back</span><span><u style="background:#7fc4ff">X</u>Add</span><span><u style="background:#ffd76a">Y</u>Search</span><span>L1/R1 Tabs</span></footer>
 <script src="ui.js"></script>
+<script src="sharp.js"></script>
 <script>
-const BOOST_SOUND={'':'calm',balanced:'boost',fast:'turbo'},BOOST_SAYS={'':'Boost is off: full picture quality',balanced:'Balanced: a little softer, less work for the device',fast:'Fast: the softest picture, for the heaviest games'};
+const BOOST_SOUND={'':'calm',auto:'smart',balanced:'boost',fast:'turbo'},BOOST_SAYS={'':'Boost is off: full picture quality',auto:'Auto: Tundra measures the speed as you play and only makes slow games lighter',balanced:'Balanced: a little softer, less work for the device',fast:'Fast: the softest picture, for the heaviest games'};
 let ed=null,tab='lib',shared=[],sel=null,editing=null;
 function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
 function paint(e,g){const s=g&&(g.cover||g.image),h=hue(g?String(g.title):'Tundra');e.style.backgroundImage=s?'url('+JSON.stringify(s)+')'+(g.thumb&&g.thumb!=s?',url('+JSON.stringify(g.thumb)+')':''):`linear-gradient(135deg,hsl(${h} 60% 38%),hsl(${(h+60)%360} 55% 14%))`}
@@ -79,16 +80,16 @@ function gamePage(id,focus){
  editing=id;ed=null;$('q').hidden=true;
  const art=el('div',{className:'art',textContent:g.cover?'':String(g.title)[0]}),side=el('div',{className:'side'});
  paint(art,g);
- const pick=el('input',{type:'file',accept:'image/*',hidden:true,onchange:()=>pick.files[0]&&shrink(pick.files[0],d=>{T.setCover(id,d);gamePage(id)})});
+ const pick=el('input',{type:'file',accept:'image/*',hidden:true,onchange:()=>pick.files[0]&&(sfx('cover'),1)&&shrink(pick.files[0],d=>{T.setCover(id,d);gamePage(id)})});
  const ask=(...kids)=>{const b=el('div',{className:'ask'},...kids);side.replaceChildren(el('h1',{textContent:g.title}),b);(b.querySelector('input')||b.querySelector('button')).focus()};
- const report=()=>{const text=T.report(id);ask(el('div',{className:'row'},btn('Copy',()=>T.copy(text),'go'),btn('Back',()=>gamePage(id,'Problem'))),el('pre',{textContent:text}))};
+ const report=()=>{const text=T.report(id);ask(el('div',{className:'row'},btn('Copy',()=>{sfx('copy');T.copy(text)},'go'),btn('Back',()=>gamePage(id,'Problem'))),el('pre',{textContent:text}))};
  const rename=()=>{
-  const name=el('input',{value:g.title,maxLength:80}),save=()=>{if(name.value.trim())T.rename(id,name.value.trim());gamePage(id)};
+  const name=el('input',{value:g.title,maxLength:80}),save=()=>{if(name.value.trim()){sfx('keep');T.rename(id,name.value.trim())}gamePage(id)};
   name.setAttribute('aria-label','Game name');name.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();e.stopPropagation();save()}};
   ask(name,el('div',{className:'row'},btn('Save',save,'go'),btn('Cancel',()=>gamePage(id))));
  };
  const remove=()=>{sfx('warn');ask(el('div',{textContent:'Delete this game?'+(T.folder()?' Its file in your games folder will be deleted too.':'')}),el('div',{className:'row'},btn('Keep it',()=>gamePage(id),'go'),btn('Delete',()=>{T.remove(id);sel=null;show('lib');sfx('gone')},'bad')))};
- side.append(el('small',{textContent:{'':'Works offline',web:'Needs internet to load',live:'Online play: needs internet and the game\'s own server'}[netOf(g)]}),el('h1',{textContent:g.title}),btn('\u25b6  Play',()=>launch(g,art),'go'),btn(g.fav?'\u2605  Remove from favorites':'\u2606  Add to favorites',()=>{sfx(g.fav?'unlove':'love');T.setFavorite(id,!g.fav);gamePage(id,g.fav?'\u2606':'\u2605')}),btn('Tundra Boost: '+BOOST[g.boost||''],()=>{const b=nextBoost(g.boost);sfx(BOOST_SOUND[b]);T.setBoost(id,b);gamePage(id,'Tundra Boost');said(BOOST_SAYS[b])}),btn('Rename',rename),btn('Controls',()=>controls(g)),btn('Change cover',()=>pick.click()),...(g.coverBy=='me'?[btn('Use automatic cover',()=>{T.autoCover(id);gamePage(id,'Change cover')})]:[]),...(g.url?[btn('Desktop site: '+(g.desktop?'On':'Off'),()=>{sfx(g.desktop?'off':'on');T.setDesktop(id,!g.desktop);gamePage(id,'Desktop site')})]:[]),...(T.report(id)?[btn('Problem report',report)]:[]),btn('Delete',remove,'bad'),btn('Back',back),pick);
+ side.append(el('small',{textContent:{'':'Works offline',both:'Works online and offline: its files are saved on this device',web:'Needs internet to load',live:'Online play: needs internet and the game\'s own server'}[netOf(g)]}),el('h1',{textContent:g.title}),btn('\u25b6  Play',()=>launch(g,art),'go'),btn(g.fav?'\u2605  Remove from favorites':'\u2606  Add to favorites',()=>{sfx(g.fav?'unlove':'love');T.setFavorite(id,!g.fav);gamePage(id,g.fav?'\u2606':'\u2605')}),btn('Tundra Boost: '+BOOST[g.boost||''],()=>{const b=nextBoost(g.boost);sfx(BOOST_SOUND[b]);T.setBoost(id,b);gamePage(id,'Tundra Boost');said(BOOST_SAYS[b])}),btn('Rename',rename),btn('Controls',()=>controls(g)),btn('Change cover',()=>pick.click()),...(g.coverBy=='me'?[btn('Use automatic cover',()=>{T.autoCover(id);gamePage(id,'Change cover')})]:[]),...(g.url?[btn('Desktop site: '+(g.desktop?'On':'Off'),()=>{sfx(g.desktop?'off':'on');T.setDesktop(id,!g.desktop);gamePage(id,'Desktop site')})]:[]),btn('Internet: '+NET_BY[g.netBy||''],()=>{const k=Object.keys(NET_BY);sfx('sort');T.setNet(id,k[(k.indexOf(g.netBy||'')+1)%k.length]);gamePage(id,'Internet')}),...(T.report(id)?[btn('Problem report',report)]:[]),btn('Delete',remove,'bad'),btn('Back',back),pick);
  $('view').replaceChildren(el('div',{id:'page'},art,side));
  scrollTo(0,0);([...side.children].find(b=>focus&&b.textContent.startsWith(focus))||side.querySelector('.go')).focus({preventScroll:true});
 }
@@ -122,9 +123,14 @@ for(const t of ['touchend','touchcancel'])addEventListener(t,()=>{
  if(from!=null&&t=='touchend'&&far>130)rescan();
  if(!scanning)pull.style.transform='';from=null;
 });
-const NET={'':['Offline',''],web:['Needs internet','web'],live:['Online play','live']};
-const netOf=g=>g.net||(g.url?'web':'');
-const FILTERS={All:()=>true,Favorites:g=>g.fav,Offline:g=>!netOf(g),Online:g=>netOf(g)};
+const NET={'':['Offline',''],both:['Online or offline','both'],web:['Needs internet','web'],live:['Online play','live']};
+/** Same rules as Store.kind. The player's own choice (netBy) wins. */
+function netOf(g){
+ if(g.netBy)return g.netBy=='off'?'':g.netBy;
+ const n=g.net||(g.url?'web':'');return n=='web'&&g.saved=='1'?'both':n;
+}
+const NET_BY={'':'Automatic',off:'Offline',both:'Online or offline',web:'Needs internet'};
+const FILTERS={All:()=>true,Favorites:g=>g.fav,Offline:g=>['','both'].includes(netOf(g)),Online:g=>netOf(g)};
 const newest=(a,b)=>b.n-a.n,SORTS={'Recently added':newest,'Recently played':(a,b)=>(b.played||0)-(a.played||0)||newest(a,b),'Most played':(a,b)=>(b.plays||0)-(a.plays||0)||newest(a,b),'A to Z':(a,b)=>String(a.title).localeCompare(String(b.title),undefined,{numeric:true,sensitivity:'base'})};
 let filter='All';
 function gameCard(g,top,row){
@@ -156,7 +162,7 @@ function draw(){
   if(shelf)grid.scrollLeft=at;
  }else{
   // A game the player already has opens from here. Its cover is Community's, unless the player chose one. Holding it gets another copy.
-  const same=t=>String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,''),get=g=>T.addUrl(g.url,g.title,g.image||'');
+  const same=t=>String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,''),get=g=>{sfx('get');T.addUrl(g.url,g.title,g.image||'')};
   list.forEach(g=>{
    const own=mine.find(m=>m.from==g.url||m.url&&m.url==g.url)||mine.find(m=>same(m.title)&&same(m.title)==same(g.title));
    if(!own)return grid.append(card(g,()=>get(g),'+ Get'));
@@ -183,7 +189,7 @@ function talk(first){
  document.body.append(d);trail=[];go(first);
 }
 function go(f){trail.push(f);f()}
-function undo(){trail.pop();if(trail.length)trail[trail.length-1]();else leave()}
+function undo(){sfx('back');trail.pop();if(trail.length)trail[trail.length-1]();else leave()}
 function leave(){clearTimeout(typing);waiting=null;T.setSeen();if($('setup'))$('setup').remove();show('lib')}
 function say(text,opts,label){
  clearTimeout(typing);waiting=null;
@@ -231,6 +237,34 @@ function controls(g){
 let saidTimer;
 function said(t){if(/^(Could not|I could not|The update did not|The update was not)/.test(t))sfx('error');else if(/^(Added|Found|Backup (saved|restored))/.test(t))sfx('added');let d=$('said');if(!d){d=el('div',{id:'said'});d.setAttribute('role','status');document.body.append(d)}d.textContent=t;d.hidden=false;clearTimeout(saidTimer);saidTimer=setTimeout(()=>d.hidden=true,2200+t.length*40)}
 /** App settings, from the gear. */
+// ---- Lobby music and sharper covers: only while this screen is in front ----
+const musicOn=()=>T.pref('music')!='off';
+let hidden=false;
+function away(yes){hidden=yes;if(yes)hush();else{setTimeout(music,1500);sharpen()}} // a game that just closed needs a moment to go quiet
+let others=T.musicBusy(); // is the player listening to something else? Only Android knows, and it also counts Tundra's own sounds
+function music(){
+ if(!musicOn()||hidden||!T.front())return;
+ if(![audio,tune].some(a=>a&&a.state=='running'))others=T.musicBusy();
+ if(!others)playMusic();
+}
+addEventListener('pointerdown',()=>{if(!playing())music()});addEventListener('keydown',()=>{if(!playing())music()});
+let drawing=false,chip=true;
+/** Redraws small covers one by one, a little per frame, so the menus stay smooth. */
+async function sharpen(){
+ if(drawing||hidden)return;
+ drawing=true;
+ try{for(let job;!hidden&&(job=T.sharpNext());){
+  job=JSON.parse(job);
+  if(!chip){T.sharpSlow(job.id,job.raw);break}
+  try{
+   const img=new Image();img.src='data:image/*;base64,'+job.data;await img.decode();
+   Sharp.start(Uint8Array.from(atob(T.sharpNet()),c=>c.charCodeAt(0)));
+   const big=await Sharp.grow(img,img.naturalWidth,img.naturalHeight,async()=>{do await new Promise(r=>setTimeout(r,12));while(hidden)});
+   T.sharpDone(job.id,job.raw,big.toDataURL('image/jpeg',.96));big.width=0;
+  }catch(e){chip=false;T.sharpSlow(job.id,job.raw)}
+  Sharp.stop();break; // Tundra calls again when it is stored
+ }}finally{drawing=false}
+}
 function options(focus){
  if($('setup'))return;
  if(editing!='settings')sfx('open');
@@ -238,7 +272,7 @@ function options(focus){
  const v=$('view'),box=el('div',{className:'panel',id:'options'});
  const ask=()=>{sfx('warn');box.replaceChildren(el('h1',{textContent:'Restore a backup?',style:'font-size:24px'}),el('p',{textContent:'It replaces your library, controls and save progress with the ones in the backup. Tundra will restart.'}),el('div',{className:'row'},btn('Cancel',()=>options('Restore'),'go'),btn('Choose backup',()=>T.restore(),'bad')));box.querySelector('button').focus()};
  box.append(el('h1',{textContent:'Settings',style:'font-size:24px'}),el('small',{textContent:'Tundra '+T.version()+' Alpha'}),
-  btn('Check for updates',()=>{said('Checking...');T.checkUpdate(true)}),btn('Menu sounds: '+(soundOn()?'On':'Off'),()=>{const on=!soundOn();if(!on)sfx('off');T.setPref('sounds',on?'':'off');if(on)sfx('on');options('Menu sounds')}),btn('Connect a frontend',()=>{show('lib');setup()}),
+  btn('Check for updates',()=>{said('Checking...');T.checkUpdate(true)}),btn('Lobby music: '+(musicOn()?'On':'Off'),()=>{const on=!musicOn();sfx(on?'on':'off');T.setPref('music',on?'':'off');on?music():hush();options('Lobby music')}),btn('Menu sounds: '+(soundOn()?'On':'Off'),()=>{const on=!soundOn();if(!on)sfx('off');T.setPref('sounds',on?'':'off');if(on)sfx('on');options('Menu sounds')}),btn('Connect a frontend',()=>{show('lib');setup()}),
   btn('Back up games and saves',()=>{said('Choose where to save it. Tundra will restart.');T.backup()}),btn('Restore a backup',ask),
   el('small',{textContent:'Backups can hold private data from games, so keep them to yourself. Website logins are not included.'}),btn('Back',back));
  v.replaceChildren(box);scrollTo(0,0);
@@ -316,5 +350,6 @@ function intro(){
 }
 window.addEventListener('keydown',e=>{const d=document.getElementById('intro');if(d){e.preventDefault();e.stopImmediatePropagation();endIntro()}},true);
 intro();
+setTimeout(()=>{music();sharpen()},3200);
 if(!T.seen())setup();else setTimeout(()=>T.checkUpdate(false),3500);
 </script>

@@ -121,8 +121,8 @@ public class MainActivity extends Activity {
     if (!away) web.evaluateJavascript("window.intro&&!document.getElementById('setup')&&intro()", null);
     away = false;
   }
-  @Override protected void onResume() { super.onResume(); front = true; refresh(); }
-  @Override protected void onPause() { super.onPause(); front = false; }
+  @Override protected void onResume() { super.onResume(); front = true; refresh(); say("window.away&&away(false)"); }
+  @Override protected void onPause() { super.onPause(); front = false; say("window.away&&away(true)"); }
   @Override public void onBackPressed() { if (web != null) web.evaluateJavascript("back()", null); }
   @Override public boolean dispatchKeyEvent(KeyEvent e) {
     int k;
@@ -190,6 +190,33 @@ public class MainActivity extends Activity {
   }
 
   // ---- Updates ----
+  static volatile boolean redrawing;
+  /** Stores a cover the graphics chip made sharp (data), or makes one here, slowly, without it. */
+  void redraw(String id, String raw, String data) {
+    if (redrawing) return;
+    redrawing = true;
+    android.content.Context app = getApplicationContext();
+    new Thread(() -> {
+      try {
+        android.graphics.Bitmap b = null;
+        try {
+          if (data != null) { byte[] d = android.util.Base64.decode(data.substring(data.indexOf(',') + 1), 0); b = android.graphics.BitmapFactory.decodeByteArray(d, 0, d.length); }
+          else {
+            android.graphics.Bitmap small = android.graphics.BitmapFactory.decodeFile(new File(getFilesDir(), raw).getPath());
+            int w = small.getWidth(), h = small.getHeight();
+            int[] px = new int[w * h];
+            small.getPixels(px, 0, w, 0, 0, w, h);
+            px = new Sharp(getAssets().open("sharp.bin")).grow(px, w, h, Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2)));
+            b = android.graphics.Bitmap.createBitmap(px, w * 4, h * 4, android.graphics.Bitmap.Config.ARGB_8888);
+          }
+        } catch (Exception | OutOfMemoryError e) { android.util.Log.w("Tundra", "Sharper cover", e); }
+        if (Art.sharpened(app, id, raw, b)) Frontend.syncLater(app);
+      } catch (Exception | OutOfMemoryError e) { android.util.Log.w("Tundra", "Sharper cover", e); }
+      finally { redrawing = false; }
+      runOnUiThread(this::refresh);
+      say("window.sharpen&&sharpen()");
+    }).start();
+  }
   void checkUpdate(boolean asked) {
     new Thread(() -> {
       String js;
@@ -283,7 +310,9 @@ public class MainActivity extends Activity {
     android.content.Context app = getApplicationContext();
     Frontend.WORK.execute(() -> {
       try { if (fetch) loadCommunity(app); } catch (Exception ignored) {} // offline: keep what we have
-      if (Art.apply(app, known) + Art.sharpen(app) == 0) return;
+      int changed = Art.apply(app, known) + Art.sharpen(app);
+      say("window.sharpen&&sharpen()");
+      if (changed == 0) return;
       try { Frontend.sync(app); } catch (Exception ignored) {}
       runOnUiThread(this::refresh);
     });
@@ -324,6 +353,7 @@ public class MainActivity extends Activity {
       Frontend.WORK.execute(() -> {
         try {
           if (!Art.save(getApplicationContext(), id, android.util.Base64.decode(data.substring(data.indexOf(',') + 1), 0))) throw new IOException("that is not a picture");
+          say("window.sharpen&&sharpen()");
           Frontend.sync(getApplicationContext());
         } catch (Exception | OutOfMemoryError e) { toast("Could not use that picture: " + e.getMessage()); }
         runOnUiThread(MainActivity.this::refresh);
@@ -331,7 +361,7 @@ public class MainActivity extends Activity {
     }
     /** Forgets the chosen cover: Community's is used again, or a new screenshot on the next play. */
     @JavascriptInterface public void autoCover(String id) {
-      for (String k : new String[]{"cover", "thumb", "coverBy", "coverFrom", "coverWeb"}) Store.set(MainActivity.this, id, k, "");
+      for (String k : new String[]{"cover", "thumb", "coverBy", "coverFrom", "coverWeb", "raw"}) Store.set(MainActivity.this, id, k, "");
       Frontend.syncLater(MainActivity.this); art(true);
     }
     @JavascriptInterface public void setFavorite(String id, boolean on) { Store.set(MainActivity.this, id, "fav", on ? "1" : ""); }
@@ -340,7 +370,23 @@ public class MainActivity extends Activity {
     @JavascriptInterface public boolean online() { return GameActivity.online(MainActivity.this); }
     @JavascriptInterface public void scrollBar(boolean on) { runOnUiThread(() -> web.setVerticalScrollBarEnabled(on)); }
     @JavascriptInterface public void setDesktop(String id, boolean on) { Store.set(MainActivity.this, id, "desktop", on ? "1" : ""); }
-    @JavascriptInterface public void setBoost(String id, String level) { Store.set(MainActivity.this, id, "boost", level); }
+    @JavascriptInterface public void setBoost(String id, String level) { Store.boost(MainActivity.this, id, level); }
+    /** The player's own answer to where a game works: "", "off", "both" or "web". */
+    @JavascriptInterface public void setNet(String id, String v) { Store.set(MainActivity.this, id, "netBy", v); }
+    @JavascriptInterface public boolean front() { return front; }
+    @JavascriptInterface public boolean musicBusy() { return ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).isMusicActive(); }
+
+    // ---- Sharper covers: sharp.js does the work on the graphics chip, or Sharp.java when that fails ----
+    @JavascriptInterface public String sharpNext() {
+      JSONObject g = redrawing ? null : Art.waiting(MainActivity.this);
+      if (g == null) return "";
+      try { return new JSONObject().put("id", g.getString("id")).put("raw", g.getString("raw")).put("data", base64(new FileInputStream(new File(getFilesDir(), g.getString("raw"))))).toString(); }
+      catch (Exception e) { return ""; }
+    }
+    @JavascriptInterface public String sharpNet() { try { return base64(getAssets().open("sharp.bin")); } catch (IOException e) { return ""; } }
+    @JavascriptInterface public void sharpDone(String id, String raw, String data) { redraw(id, raw, data); }
+    @JavascriptInterface public void sharpSlow(String id, String raw) { redraw(id, raw, null); }
+    String base64(InputStream in) throws IOException { return android.util.Base64.encodeToString(Store.bytes(in), android.util.Base64.NO_WRAP); }
     @JavascriptInterface public String report(String id) { return Store.p(MainActivity.this).getString("log_" + id, ""); }
     @JavascriptInterface public void copy(String text) {
       runOnUiThread(() -> {
