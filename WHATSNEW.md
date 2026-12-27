@@ -1,6 +1,7 @@
-* **Tundra Boost:** a new setting for each game: Off, Balanced or Fast. Heavy 3D games draw fewer pixels, so they may run faster, but they look softer. Hold a game to find it, or open the pause menu and restart the game after changing it. This is the first version, and it does not help every game.
-* **Menu sounds:** moving, choosing, going back, playing, favorites and more each have their own icy sound. Turn them off in Settings.
-* **Shelf view:** press View, next to Sort, to see your games in one row. Grid is still there.
-* **Smoother menus:** the outline glides from game to game, and a game opens by growing from its cover.
-* **Sharper pictures everywhere:** every cover in your library and your frontends is now at least 1080p, up to 4K. Small ones are enlarged and sharpened. iiSU icons are now 1080p too.
-* **Safer restore:** if restoring a backup goes wrong, Tundra puts your old library back.
+* **Much sharper covers:** Tundra now redraws small covers with a small AI that runs on your device, without internet. Edges come out clean instead of blurry. Covers you already have are redone too, and frontends get the new ones. This happens quietly while the library is open.
+* **Covers you picked yourself** in an older version stay as they are. Pick the picture again to get the sharp version.
+* **Lobby music:** a quiet, icy tune plays in the library. It stops when a game starts. Turn it off in Settings.
+* **More sounds:** moving around now plays little melodies, and other sounds change a bit each time. Typing, copying, picking a cover and more have their own sound.
+* **Better internet labels:** ads and visitor counters no longer make a game count as online. A new label, "Online or offline", shows when a game's files are saved on your device. Play a game for about 30 seconds with internet, and Tundra checks it.
+* **Set the label yourself:** hold a game, then press Internet to change it.
+* **Tundra Boost Auto:** measures how fast a game runs and only makes slow games lighter, the next time they start.

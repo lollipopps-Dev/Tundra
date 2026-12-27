@@ -22,6 +22,8 @@ public class GameActivity extends Activity {
   final List<String> log = new ArrayList<>(); long began; // what went wrong, for the problem report
   final Set<String> held = new HashSet<>(), raw = new HashSet<>();
   final Handler handler = new Handler(Looper.getMainLooper());
+  final Set<String> parts = Collections.synchronizedSet(new LinkedHashSet<>()); // files the game loaded from the internet
+  WebView checker; boolean without; volatile int missing; // without: started with no internet. missing: files it could not get then
   volatile boolean went; int refused; boolean talked, warned; // online: loaded files, servers that did not answer, a server that did
   float stickX, stickY; boolean ticking; // the stick that moves the mouse
 
@@ -50,9 +52,10 @@ public class GameActivity extends Activity {
       }
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
         String mine = id, host = String.valueOf(r.getUrl().getHost());
-        if (mine != null && !went && String.valueOf(r.getUrl().getScheme()).startsWith("http") && !host.endsWith(".tundra.invalid")) {
-          went = true;
-          handler.post(() -> Store.online(GameActivity.this, mine, "web"));
+        String asked = r.getUrl().toString();
+        if (mine != null && asked.startsWith("http") && !host.endsWith(".tundra.invalid") && !Store.extra(asked)) {
+          if ("GET".equals(r.getMethod()) && parts.size() < 500) parts.add(asked.replaceFirst("#.*", ""));
+          if (!went) { went = true; handler.post(() -> { if (mine.equals(id)) Store.online(GameActivity.this, mine, "web"); }); }
         }
         if (mine == null || !(mine + ".tundra.invalid").equalsIgnoreCase(r.getUrl().getHost()) || !Zips.dir(GameActivity.this, mine).isDirectory()) return null;
         try {
@@ -63,9 +66,12 @@ public class GameActivity extends Activity {
         return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<>(), new ByteArrayInputStream(new byte[0]));
       }
       @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+        if (r.isForMainFrame() || !Store.extra(r.getUrl().toString())) missing++;
+        parts.remove(r.getUrl().toString());
         note((r.isForMainFrame() ? "PAGE FAILED: " : "Did not load: ") + brief(r.getUrl()) + " (" + e.getDescription() + ")");
       }
       @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
+        parts.remove(r.getUrl().toString()); // not there with internet either, so it says nothing about offline play
         note((r.isForMainFrame() ? "PAGE FAILED: " : "Did not load: ") + brief(r.getUrl()) + " (" + e.getStatusCode() + ")");
       }
       @Override public void onPageFinished(WebView v, String u) {
@@ -85,6 +91,7 @@ public class GameActivity extends Activity {
       @Override public boolean onConsoleMessage(ConsoleMessage m) {
         String s = String.valueOf(m.message());
         if (s.startsWith("__tundra:")) { heard(s.substring(9)); return true; }
+        if (s.startsWith("__speed:")) { timed(s.substring(8)); return true; }
         if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) note("Error: " + m.message());
         return true;
       }
@@ -115,7 +122,12 @@ public class GameActivity extends Activity {
     handler.removeCallbacksAndMessages(null); ticking = false;
     releaseAll();
     saveReport();
-    if (!online(this) && !(g.optString("net") + g.optString("url")).isEmpty())
+    without = !online(this); parts.clear(); missing = 0;
+    dropChecker();
+    // Without internet, older copies of a game's files are better than none.
+    web.getSettings().setCacheMode(without ? WebSettings.LOAD_CACHE_ELSE_NETWORK : WebSettings.LOAD_DEFAULT);
+    String kind = Store.kind(g);
+    if (without && (kind.equals("web") || kind.equals("live")))
       Toast.makeText(this, "This game needs internet, and you are offline", Toast.LENGTH_LONG).show();
     went = talked = warned = false; refused = 0;
     id = found; log.clear(); began = SystemClock.uptimeMillis();
@@ -129,17 +141,84 @@ public class GameActivity extends Activity {
       web.loadDataWithBaseURL("https://" + id + ".tundra.invalid/", Store.read(new FileInputStream(Store.file(this, id))), "text/html", "utf-8", null);
     } catch (IOException e) { finish(); }
     if (g.optString("cover").isEmpty()) handler.postDelayed(this::snapshot, 8000);
+    for (int wait : new int[]{30000, 120000}) handler.postDelayed(this::checkOffline, wait);
   }
 
-  /** Tundra Boost: "" is off, "balanced" draws fewer pixels and keeps the speed steady, "fast" draws the fewest. Needs a (re)start of the game. */
+  /** Finds out whether this game also works without internet, by looking whether its files are saved on the device. */
+  void checkOffline() {
+    JSONObject g = Store.find(this, id);
+    if (g == null || web == null || Store.kind(g).equals("live") || g.optString("net").isEmpty() && g.optString("url").isEmpty()) return;
+    if (without) { // played without internet right now: the best proof there is
+      if (!online(this) && missing == 0) saved(id, true); // something missing may be a file that never existed: keep the label
+      return;
+    }
+    JSONArray all = new JSONArray();
+    synchronized (parts) { for (String s : parts) all.put(s); }
+    if (all.length() == 0 || all.length() >= 500) return;
+    String mine = id, url = g.optString("url");
+    dropChecker();
+    checker = new WebView(this); // never shown. It may only read saved files, so whatever is not saved fails
+    checker.getSettings().setJavaScriptEnabled(true);
+    checker.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ONLY);
+    checker.setWebChromeClient(new WebChromeClient() {
+      @Override public boolean onConsoleMessage(ConsoleMessage m) {
+        String s = String.valueOf(m.message());
+        if (!s.startsWith("__saved:")) return true;
+        boolean yes = s.equals("__saved:0");
+        if (!yes) note("Not saved for offline play: " + s.substring(8) + " of " + all.length() + " files");
+        saved(mine, yes);
+        handler.post(GameActivity.this::dropChecker);
+        return true;
+      }
+    });
+    checker.loadDataWithBaseURL(url.isEmpty() ? "https://" + mine + ".tundra.invalid/" : url, "<script>Promise.all(" + all.toString().replace("<", "\\u003c")
+      + ".map(u=>fetch(u,{mode:'no-cors'}).then(()=>0,()=>1))).then(a=>console.log('__saved:'+a.reduce((x,y)=>x+y,0)))</script>", "text/html", "utf-8", null);
+  }
+  void saved(String game, boolean yes) {
+    JSONObject g = Store.find(this, game);
+    if (g != null && g.optString("saved").equals("1") != yes) Store.set(this, game, "saved", yes ? "1" : "");
+  }
+  void dropChecker() { if (checker != null) { checker.destroy(); checker = null; } }
+
+  boolean measured;
+  /** Tundra Boost: "" is off, "balanced" draws fewer pixels and keeps the speed steady, "fast" draws the fewest. Needs a (re)start of the game.
+      "auto" uses the one that suits this game: it measures the speed and moves on at the next start (see timed). */
   void boost(String level) {
-    boost = level;
+    boost = level; measured = false;
+    boolean auto = level.equals("auto");
+    JSONObject g = Store.find(this, id);
+    if (auto) level = STEPS[step(g)];
+    String js = boostJs.replace("LEVEL", level).replace("WATCH", auto ? "1" : "");
     if (boosting != null) { boosting.remove(); boosting = null; }
-    if (!level.isEmpty() && early) boosting = WebViewCompat.addDocumentStartJavaScript(web, boostJs.replace("LEVEL", level), Collections.singleton("*"));
-    else if (!level.isEmpty()) note("Tundra Boost needs a newer Android System WebView");
+    if (!boost.isEmpty() && early) boosting = WebViewCompat.addDocumentStartJavaScript(web, js, Collections.singleton("*"));
+    else if (!boost.isEmpty()) note("Tundra Boost needs a newer Android System WebView");
     try { // steady: Android holds a speed the device can keep up without getting too hot
       if (((PowerManager) getSystemService(POWER_SERVICE)).isSustainedPerformanceModeSupported()) getWindow().setSustainedPerformanceMode(level.equals("balanced"));
     } catch (RuntimeException ignored) {}
+  }
+
+  static final String[] STEPS = {"", "balanced", "fast"};
+  static int step(JSONObject g) { return g == null ? 0 : Math.max(0, Math.min(2, g.optInt("boostAt"))); }
+  /** Auto Boost's next step after a run at this step: {step, 1 when it is the final one}. before: the speed one step earlier. */
+  static int[] next(int step, int speed, int before) {
+    if (step > 0 && speed < before * 1.1) return new int[]{step - 1, 1}; // a softer picture did not help, so take the sharper one back
+    return speed < 45 && step < 2 ? new int[]{step + 1, 0} : new int[]{step, 1};
+  }
+  /** boost.js measured the game's speed, in pictures per second. */
+  void timed(String s) {
+    int speed;
+    try { speed = Integer.parseInt(s); } catch (NumberFormatException e) { return; }
+    JSONObject g = Store.find(this, id);
+    if (g == null || measured || speed < 1 || speed > 1000 || !boost.equals("auto") || !Store.boost(g).equals("auto")) return;
+    measured = true;
+    int at = step(g);
+    note("Speed: " + speed + " pictures per second, Auto Boost at " + (at == 0 ? "off" : STEPS[at]));
+    if (g.optString("boostDone").equals("1")) return;
+    int[] n = next(at, speed, g.optInt("boostWas"));
+    Store.set(this, id, "boostWas", "" + speed);
+    Store.set(this, id, "boostAt", "" + n[0]);
+    Store.set(this, id, "boostDone", n[1] == 1 ? "1" : "");
+    if (n[0] > at) Toast.makeText(this, "Tundra Boost will make this game lighter the next time it starts", Toast.LENGTH_LONG).show();
   }
 
   static boolean online(android.content.Context c) {
@@ -188,7 +267,7 @@ public class GameActivity extends Activity {
     StringBuilder o = new StringBuilder(g.optString("title")).append("\nTundra ").append(version).append(", Android ").append(Build.VERSION.RELEASE)
       .append(", ").append(Build.MODEL).append("\nWebView ").append(view).append(", ").append(mem.availMem >> 20).append(" of ").append(mem.totalMem >> 20).append(" MB free")
       .append("\nAdded by ").append(!g.optString("url").isEmpty() ? "link: " + brief(Uri.parse(g.optString("url"))) : g.optString("zip").isEmpty() ? "HTML code or file" : "ZIP")
-      .append("\nDesktop site: ").append(g.optString("desktop").isEmpty() ? "off" : "on").append(", internet: ").append(online(this) ? "on" : "off").append(", mouse: ").append(map.optString("_mouse", "off")).append(", boost: ").append(boost.isEmpty() ? "off" : boost)
+      .append("\nDesktop site: ").append(g.optString("desktop").isEmpty() ? "off" : "on").append(", internet: ").append(online(this) ? "on" : "off").append(", label: ").append(Store.kind(g).isEmpty() ? "offline" : Store.kind(g)).append(", mouse: ").append(map.optString("_mouse", "off")).append(", boost: ").append(boost.isEmpty() ? "off" : boost)
       .append("\nPlayed for ").append((SystemClock.uptimeMillis() - began) / 1000).append("s\n");
     for (String s : log) o.append("\n").append(s);
     if (log.isEmpty()) o.append("\nNo problems recorded");
@@ -254,7 +333,7 @@ public class GameActivity extends Activity {
     @JavascriptInterface public void setDefault(String json) { Store.p(GameActivity.this).edit().putString("map_default", json).apply(); }
     @JavascriptInterface public boolean sounds() { return !Store.p(GameActivity.this).getString("ui_sounds", "").equals("off"); }
     @JavascriptInterface public String boost() { JSONObject g = Store.find(GameActivity.this, id); return g == null ? "" : Store.boost(g); }
-    @JavascriptInterface public void setBoost(String level) { Store.set(GameActivity.this, id, "boost", level); }
+    @JavascriptInterface public void setBoost(String level) { Store.boost(GameActivity.this, id, level); }
     @JavascriptInterface public void resume() { ui(GameActivity.this::closeMenu); }
     @JavascriptInterface public void restart() { ui(() -> { String now = id; closeMenu(); start(now); }); }
     @JavascriptInterface public void exit() { ui(GameActivity.this::finish); }
@@ -342,15 +421,17 @@ public class GameActivity extends Activity {
   }
   @Override protected void onPause() {
     super.onPause();
+    Sharp.pause = false;
     saveReport();
     releaseAll(); raw.clear();
     if (web != null) web.onPause();
   }
-  @Override protected void onResume() { super.onResume(); if (web != null && !open) web.onResume(); }
+  @Override protected void onResume() { super.onResume(); Sharp.pause = true; if (web != null && !open) web.onResume(); }
   @Override protected void onDestroy() {
     handler.removeCallbacksAndMessages(null);
     if (root != null) root.removeAllViews();
     if (menu != null) menu.destroy();
+    dropChecker();
     if (web != null) web.destroy();
     super.onDestroy();
   }

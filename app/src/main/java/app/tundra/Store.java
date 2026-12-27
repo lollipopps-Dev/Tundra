@@ -48,16 +48,33 @@ class Store {
   /** What a game's code says about the internet: "live" (talks to other players or a server), "web" (loads files) or "". */
   static String net(String html) {
     if (java.util.regex.Pattern.compile("new\\s+WebSocket|wss?://|socket\\.io|RTCPeerConnection|peerjs|colyseus|photon|firebase|playfab", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html).find()) return "live";
-    if (java.util.regex.Pattern.compile("<(?:script|iframe|link|img|audio|source|embed)\\b[^>]*(?:src|href)\\s*=\\s*[\"']?(?:https?:)?//|UnityLoader\\.instantiate\\([^)]*https?://", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html).find()) return "web";
+    if (java.util.regex.Pattern.compile("UnityLoader\\.instantiate\\([^)]*https?://|<base\\b[^>]*href\\s*=\\s*[\"']?(?:https?:)?//", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html).find()) return "web";
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("<(?:script|iframe|link|img|audio|source|embed)\\b[^>]*?\\b(?:src|href)\\s*=\\s*[\"']?((?:https?:)?//[^\"'\\s>]+)[^>]*>", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(html);
+    while (m.find()) if (!extra(m.group(1)) && !m.group().matches("(?is)<link\\b.*\\brel\\s*=\\s*[\"']?(?:shortcut|icon|apple-touch-icon|canonical|alternate|preconnect|dns-prefetch|author|license|manifest).*")) return "web";
     return "";
   }
-  /** Works out the internet label for games added before Tundra had one. */
+  /** Counters, ads and the like: a game plays the same without them. */
+  static boolean extra(String url) {
+    return url.matches("(?i)(?:https?:)?//(?:[^/]*\\.)?(?:google-analytics\\.com|googletagmanager\\.com|googlesyndication\\.com|doubleclick\\.net|adservice\\.google\\.[a-z.]+|googleadservices\\.com|imasdk\\.googleapis\\.com|hotjar\\.com|clarity\\.ms|cloudflareinsights\\.com|statcounter\\.com|gameanalytics\\.com|scorecardresearch\\.com|connect\\.facebook\\.net|sentry\\.io)(?:[/:?#].*)?")
+      || url.matches("(?i).*/favicon\\.(?:ico|png)(?:\\?.*)?");
+  }
+  /** Where a game can be played: "" offline, "both" online or offline, "web" needs internet, "live" online play. The player's own choice wins. */
+  static String kind(JSONObject g) {
+    String mine = g.optString("netBy"), net = g.optString("net");
+    if (mine.equals("off")) return "";
+    if (mine.equals("both") || mine.equals("web")) return mine;
+    if (net.isEmpty() && !g.optString("url").isEmpty()) net = "web";
+    return net.equals("web") && g.optString("saved").equals("1") ? "both" : net;
+  }
+  /** Works out the internet label for games added before Tundra had one, and once more when the rules got better. */
   static void checkNet(Context c) {
     JSONArray a = games(c);
+    boolean again = p(c).getInt("netRules", 0) < 2;
+    p(c).edit().putInt("netRules", 2).apply();
     for (int i = 0; i < a.length(); i++) {
       JSONObject g = a.optJSONObject(i);
       String id = g.optString("id");
-      if (g.has("net") || !g.optString("url").isEmpty() || !file(c, id).exists()) continue;
+      if (g.has("net") && !(again && g.optString("net").equals("web")) || !g.optString("url").isEmpty() || !file(c, id).exists()) continue;
       try { set(c, id, "net", net(read(new FileInputStream(file(c, id))))); } catch (IOException ignored) {}
     }
   }
@@ -69,8 +86,13 @@ class Store {
     if (now.equals(kind) || now.equals("live")) return;
     set(c, id, "net", kind);
   }
-  /** A game's Tundra Boost: "", "balanced" or "fast". */
-  static String boost(JSONObject g) { String b = g.optString("boost"); return b.equals("balanced") || b.equals("fast") ? b : ""; }
+  /** Picks a Boost level. Auto starts measuring from the beginning. */
+  static void boost(Context c, String id, String level) {
+    for (String k : new String[]{"boostAt", "boostWas", "boostDone"}) set(c, id, k, "");
+    set(c, id, "boost", level);
+  }
+  /** A game's Tundra Boost: "", "auto", "balanced" or "fast". */
+  static String boost(JSONObject g) { String b = g.optString("boost"); return b.equals("auto") || b.equals("balanced") || b.equals("fast") ? b : ""; }
   static File file(Context c, String id) { return new File(c.getFilesDir(), id + ".html"); }
   static void write(Context c, String id, String html) throws IOException {
     try (OutputStream o = new FileOutputStream(file(c, id))) { o.write(html.getBytes(StandardCharsets.UTF_8)); }

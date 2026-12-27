@@ -4,8 +4,8 @@ android {
   namespace 'app.tundra'
   compileSdk 35
   defaultConfig {
-    applicationId 'app.tundra'; minSdk 24; targetSdk 35; versionCode 12
-    versionName '0.0.11'
+    applicationId 'app.tundra'; minSdk 24; targetSdk 35; versionCode 13
+    versionName '0.0.12'
     resValue 'string', 'catalog', (project.findProperty('catalog') ?: '')
   }
   signingConfigs {

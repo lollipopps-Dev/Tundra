@@ -21,7 +21,7 @@ function main(focus){
  $('m').replaceChildren(el('small',{textContent:'Paused'}),el('h1',{textContent:G.title()}),
   btn('Resume',()=>{sfx('resume');G.resume()},'go'),btn('Restart game',()=>{sfx('play');G.restart()}),btn('Controls',()=>{sfx('open');controls()}),
   btn('Mouse: '+{off:'Off',right:'Right stick',left:'Left stick'}[map._mouse||'off'],()=>{const on=(map._mouse||'off')=='off';sfx(on?'on':'off');Object.assign(map,on?{_mouse:'right',R2:'Left click',L2:'Right click'}:{_mouse:'off'});G.setMap(JSON.stringify(map));main('Mouse');said(on?'Right stick moves the mouse. R2 clicks.':'Mouse is off')}),
-  btn('Tundra Boost: '+BOOST[G.boost()],()=>{const b=nextBoost(G.boost());sfx({'':'calm',balanced:'boost',fast:'turbo'}[b]);G.setBoost(b);main('Tundra Boost');said('Restart the game to use this')}),
+  btn('Tundra Boost: '+BOOST[G.boost()],()=>{const b=nextBoost(G.boost());sfx({'':'calm',auto:'smart',balanced:'boost',fast:'turbo'}[b]);G.setBoost(b);main('Tundra Boost');said('Restart the game to use this')}),
   btn('Leave game',()=>{sfx('back');G.exit()},'bad'));
  ([...$('m').querySelectorAll('button')].find(b=>focus&&b.textContent.startsWith(focus))||$('m').querySelector('.go')).focus();
 }

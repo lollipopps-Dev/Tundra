@@ -39,9 +39,9 @@ We are also building integration with existing retro gaming frontends, allowing 
 
 ## About Games & Copyright
 
-Tundra does not come with games pre-installed.
+Tundra comes with some games, which you can get in the Community tab.
 
-All games must be provided or imported by the user, either through HTML code or a URL.
+You can also add your own games, either through HTML code or a URL.
 
 Tundra does not intend to distribute copyrighted games without permission. Users are responsible for ensuring that they have the necessary rights or authorization to use, download, and share any games they import or distribute through the app.
 
