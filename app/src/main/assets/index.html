@@ -13,27 +13,50 @@
 <footer><span id="clock"></span><span><u style="background:#8fe38f">A</u>Select</span><span>Hold A Settings</span><span><u style="background:#ff8f7a">B</u>Back</span><span><u style="background:#7fc4ff">X</u>Add</span><span><u style="background:#ffd76a">Y</u>Search</span><span>L1/R1 Tabs</span></footer>
 <script src="ui.js"></script>
 <script>
+const BOOST_SOUND={'':'calm',balanced:'boost',fast:'turbo'},BOOST_SAYS={'':'Boost is off: full picture quality',balanced:'Balanced: a little softer, less work for the device',fast:'Fast: the softest picture, for the heaviest games'};
 let ed=null,tab='lib',shared=[],sel=null,editing=null;
 function hue(s){let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return h}
 function paint(e,g){const s=g&&(g.cover||g.image),h=hue(g?String(g.title):'Tundra');e.style.backgroundImage=s?'url('+JSON.stringify(s)+')'+(g.thumb&&g.thumb!=s?',url('+JSON.stringify(g.thumb)+')':''):`linear-gradient(135deg,hsl(${h} 60% 38%),hsl(${(h+60)%360} 55% 14%))`}
-function show(t){tab=t;editing=null;ed=null;if(t=='com')T.community();draw();scrollTo(0,0);if(t=='add')$('url').focus()}
-function search(){if(tab=='add'||editing)show('lib');$('q').hidden=!$('q').hidden;if($('q').hidden){$('q').value='';draw()}else $('q').focus()}
+function show(t){if(t!=tab&&t!='add')sfx('tab');if(t=='add')sfx('add');tab=t;editing=null;ed=null;if(t=='com')T.community();draw();scrollTo(0,0);if(t=='add')$('url').focus()}
+function search(){sfx('search');if(tab=='add'||editing)show('lib');$('q').hidden=!$('q').hidden;if($('q').hidden){$('q').value='';draw()}else $('q').focus()}
 let loaded=false;
 function catalog(l){shared=l;loaded=true;failed='';draw()}
-function render(){if(waiting)waiting();if(editing&&$('page')&&!document.querySelector('.ask'))return gamePage(editing);if(!editing&&tab!='add')draw()}
-function back(){if($('setup'))return undo();if(ed&&$('view').contains(document.activeElement)||ed&&editing){if(ed.back())return;return gamePage(editing,'Controls')}$('q').hidden=true;$('q').value='';show('lib')}
+let shown='';
+function render(){if(waiting)waiting();if(!editing&&tab=='lib'&&$('grid')&&shown==T.games())return;if(editing&&$('page')&&!document.querySelector('.ask'))return gamePage(editing);if(!editing&&tab!='add')draw()}
+function back(){sfx('back');back2()}
+function back2(){if($('setup'))return undo();if(ed&&$('view').contains(document.activeElement)||ed&&editing){if(ed.back())return;return gamePage(editing,'Controls')}$('q').hidden=true;$('q').value='';show('lib')}
 function hero(box,g){
  paint(box,g);
  box.replaceChildren(el('small',{textContent:g?NET[netOf(g)][0]+(g.plays?'  \u2022  Played '+g.plays+(g.plays==1?' time':' times'):''):'Your HTML games, one place'}),el('h1',{textContent:g?g.title:'Add your first game'}),
-  g?el('div',{className:'row'},btn('▶  Play',()=>T.play(g.id),'go'),btn('Settings',()=>gamePage(g.id)))
+  g?el('div',{className:'row'},btn('▶  Play',()=>launch(g,box),'go'),btn('Settings',()=>gamePage(g.id)))
    :el('div',{className:'row'},btn('+  Add game',()=>show('add'),'go')));
 }
 let failed='';
-function communityFailed(t){failed=t;if(tab=='com')draw()}
+function communityFailed(t){sfx('error');failed=t;if(tab=='com')draw()}
 function card(g,click,badge){
  const c=el('button',{className:'card',onclick:click},el('em',{textContent:badge}),el('span',{textContent:g.title}));
  if(!(g.cover||g.image))c.append(el('i',{textContent:String(g.title)[0]}));
  paint(c,g.thumb?{title:g.title,cover:g.thumb}:g);return c;
+}
+soundOn=()=>T.pref('sounds')!='off';
+const CALM=matchMedia('(prefers-reduced-motion: reduce)');
+/** One outline that slides between the games of a grid. */
+const ring=el('div',{id:'ring'});
+function outline(c){
+ if(!c||!c.classList.contains('card')||!c.parentNode){ring.remove();return}
+ const box=c.parentNode,same=ring.parentNode==box,w=c.offsetWidth*1.05,h=c.offsetHeight*1.05;
+ ring.classList.toggle('glide',same&&!CALM.matches);if(!same)box.append(ring);
+ ring.style.width=w+'px';ring.style.height=h+'px';ring.style.transform=`translate(${c.offsetLeft-(w-c.offsetWidth)/2}px,${c.offsetTop-(h-c.offsetHeight)/2}px)`;
+}
+document.addEventListener('focusin',e=>outline(e.target));document.addEventListener('focusout',e=>{if(!e.relatedTarget)ring.remove()});addEventListener('resize',()=>outline(document.activeElement));
+/** The cover grows to fill the screen, then the game starts. */
+function launch(g,from){
+ if($('fly'))return;
+ sfx('play');
+ if(CALM.matches)return T.play(g.id);
+ const r=from.getBoundingClientRect(),d=el('div',{id:'fly'});paint(d,g);document.body.append(d);
+ d.animate([{transform:`translate(${r.left}px,${r.top}px) scale(${r.width/innerWidth},${r.height/innerHeight})`},{transform:'none'}],{duration:320,easing:'cubic-bezier(.2,0,0,1)'});
+ setTimeout(()=>{T.play(g.id);setTimeout(()=>d.remove(),600)},320);
 }
 const HOLD=550;
 /** Press plays; holding (finger or A) opens the game's settings. */
@@ -52,6 +75,7 @@ function holdable(c,play,held){
 }
 function gamePage(id,focus){
  const g=JSON.parse(T.games()).find(g=>g.id==id);if(!g)return show('lib');
+ if(editing!=id)sfx('open');
  editing=id;ed=null;$('q').hidden=true;
  const art=el('div',{className:'art',textContent:g.cover?'':String(g.title)[0]}),side=el('div',{className:'side'});
  paint(art,g);
@@ -63,8 +87,8 @@ function gamePage(id,focus){
   name.setAttribute('aria-label','Game name');name.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();e.stopPropagation();save()}};
   ask(name,el('div',{className:'row'},btn('Save',save,'go'),btn('Cancel',()=>gamePage(id))));
  };
- const remove=()=>ask(el('div',{textContent:'Delete this game?'+(T.folder()?' Its file in your games folder will be deleted too.':'')}),el('div',{className:'row'},btn('Keep it',()=>gamePage(id),'go'),btn('Delete',()=>{T.remove(id);sel=null;show('lib')},'bad')));
- side.append(el('small',{textContent:{'':'Works offline',web:'Needs internet to load',live:'Online play: needs internet and the game\'s own server'}[netOf(g)]}),el('h1',{textContent:g.title}),btn('\u25b6  Play',()=>T.play(id),'go'),btn(g.fav?'\u2605  Remove from favorites':'\u2606  Add to favorites',()=>{T.setFavorite(id,!g.fav);gamePage(id,g.fav?'\u2606':'\u2605')}),btn('Rename',rename),btn('Controls',()=>controls(g)),btn('Change cover',()=>pick.click()),...(g.coverBy=='me'?[btn('Use automatic cover',()=>{T.autoCover(id);gamePage(id,'Change cover')})]:[]),...(g.url?[btn('Desktop site: '+(g.desktop?'On':'Off'),()=>{T.setDesktop(id,!g.desktop);gamePage(id,'Desktop site')})]:[]),...(T.report(id)?[btn('Problem report',report)]:[]),btn('Delete',remove,'bad'),btn('Back',back),pick);
+ const remove=()=>{sfx('warn');ask(el('div',{textContent:'Delete this game?'+(T.folder()?' Its file in your games folder will be deleted too.':'')}),el('div',{className:'row'},btn('Keep it',()=>gamePage(id),'go'),btn('Delete',()=>{T.remove(id);sel=null;show('lib');sfx('gone')},'bad')))};
+ side.append(el('small',{textContent:{'':'Works offline',web:'Needs internet to load',live:'Online play: needs internet and the game\'s own server'}[netOf(g)]}),el('h1',{textContent:g.title}),btn('\u25b6  Play',()=>launch(g,art),'go'),btn(g.fav?'\u2605  Remove from favorites':'\u2606  Add to favorites',()=>{sfx(g.fav?'unlove':'love');T.setFavorite(id,!g.fav);gamePage(id,g.fav?'\u2606':'\u2605')}),btn('Tundra Boost: '+BOOST[g.boost||''],()=>{const b=nextBoost(g.boost);sfx(BOOST_SOUND[b]);T.setBoost(id,b);gamePage(id,'Tundra Boost');said(BOOST_SAYS[b])}),btn('Rename',rename),btn('Controls',()=>controls(g)),btn('Change cover',()=>pick.click()),...(g.coverBy=='me'?[btn('Use automatic cover',()=>{T.autoCover(id);gamePage(id,'Change cover')})]:[]),...(g.url?[btn('Desktop site: '+(g.desktop?'On':'Off'),()=>{sfx(g.desktop?'off':'on');T.setDesktop(id,!g.desktop);gamePage(id,'Desktop site')})]:[]),...(T.report(id)?[btn('Problem report',report)]:[]),btn('Delete',remove,'bad'),btn('Back',back),pick);
  $('view').replaceChildren(el('div',{id:'page'},art,side));
  scrollTo(0,0);([...side.children].find(b=>focus&&b.textContent.startsWith(focus))||side.querySelector('.go')).focus({preventScroll:true});
 }
@@ -82,7 +106,7 @@ document.body.append(pull);
 const canPull=()=>tab=='lib'&&!editing&&!scanning&&!$('setup')&&!$('intro')&&scrollY<=0;
 function rescan(){
  if(!T.folder())return setup(); // no folder yet: the mountain asks for one
- scanning=true;pull.classList.add('busy');T.scan();
+ sfx('scan');scanning=true;pull.classList.add('busy');T.scan();
 }
 function scanned(){scanning=false;pull.classList.remove('busy');pull.style.transform='';render()}
 let from=null,far=0;
@@ -104,29 +128,32 @@ const FILTERS={All:()=>true,Favorites:g=>g.fav,Offline:g=>!netOf(g),Online:g=>ne
 const newest=(a,b)=>b.n-a.n,SORTS={'Recently added':newest,'Recently played':(a,b)=>(b.played||0)-(a.played||0)||newest(a,b),'Most played':(a,b)=>(b.plays||0)-(a.plays||0)||newest(a,b),'A to Z':(a,b)=>String(a.title).localeCompare(String(b.title),undefined,{numeric:true,sensitivity:'base'})};
 let filter='All';
 function gameCard(g,top,row){
- const [label,kind]=NET[netOf(g)],c=card(g,()=>T.play(g.id),label);
+ const [label,kind]=NET[netOf(g)],c=card(g,()=>launch(g,c),label);
  c.querySelector('em').className=kind;c.dataset.id=row+g.id;
  if(g.fav)c.append(el('u',{textContent:'\u2605',ariaLabel:'Favorite'}));
- holdable(c,()=>T.play(g.id),()=>gamePage(g.id));c.onfocus=()=>{if(sel!=g.id){sel=g.id;hero(top,g)}};
+ holdable(c,()=>launch(g,c),()=>gamePage(g.id));c.onfocus=()=>{if(sel!=g.id){sel=g.id;hero(top,g)}};
  return c;
 }
 function draw(){
  const v=$('view'),old=document.activeElement&&document.activeElement.dataset.id;
  document.querySelectorAll('#tabs button').forEach(b=>{b.className=b.dataset.t==tab?'on':'';b.onclick=()=>show(b.dataset.t)});
  if(tab=='add')return addScreen(v);
- const mine=JSON.parse(T.games()),q=$('q').value.toLowerCase(),sort=SORTS[T.pref('sort')]?T.pref('sort'):'Recently added',
+ const mine=JSON.parse(shown=T.games()),q=$('q').value.toLowerCase(),sort=SORTS[T.pref('sort')]?T.pref('sort'):'Recently added',
   list=tab=='lib'?mine.map((g,n)=>({...g,n})).filter(FILTERS[filter]).filter(g=>String(g.title).toLowerCase().includes(q)).sort(SORTS[sort]):shared.filter(g=>String(g.title).toLowerCase().includes(q));
  const grid=el('div',{id:'grid'});
  if(tab=='lib'){
   const top=el('section',{id:'hero'});hero(top,mine.find(g=>g.id==sel)||list[0]||mine[0]);
   list.forEach(g=>grid.append(gameCard(g,top,'')));
-  const names=Object.keys(SORTS),bar=el('div',{id:'sort'},...Object.keys(FILTERS).map(f=>{const b=btn(f,()=>{filter=f;draw()},f==filter?'on':'');b.dataset.id='f'+f;return b}));
-  const by=btn('Sort: '+sort,()=>{T.setPref('sort',names[(names.indexOf(sort)+1)%names.length]);draw()});by.dataset.id='by';bar.append(by);
+  const names=Object.keys(SORTS),bar=el('div',{id:'sort'},...Object.keys(FILTERS).map(f=>{const b=btn(f,()=>{sfx('tab');filter=f;draw()},f==filter?'on':'');b.dataset.id='f'+f;return b}));
+  const by=btn('Sort: '+sort,()=>{sfx('sort');T.setPref('sort',names[(names.indexOf(sort)+1)%names.length]);draw()});by.dataset.id='by';by.className='by';
+  const shelf=T.pref('view')=='shelf',vw=btn('View: '+(shelf?'Shelf':'Grid'),()=>{sfx('view');T.setPref('view',shelf?'':'shelf');draw()});vw.dataset.id='vw';bar.append(by,vw);if(shelf)grid.className='shelf';
   const recent=filter=='All'&&!q&&sort!='Recently played'&&mine.length>4?mine.filter(g=>g.played).sort(SORTS['Recently played']).slice(0,4):[];
   const row=el('div',{id:'grid'},...recent.map(g=>gameCard(g,top,'r')));
   const empty={Favorites:'No favorites yet. Hold a game and choose Add to favorites.',Offline:'No games that work offline yet.',Online:'No online games yet.'}[filter];
-  v.replaceChildren(top,...(recent.length?[el('h2',{textContent:'Recently played'}),row]:[]),...(mine.length?[bar]:[]),el('h2',{textContent:`${filter=='All'?'All games':filter} (${list.length})  \u2022  pull down to reload`}),
-   mine.length&&!list.length?el('div',{className:'panel',textContent:q?'No games with that name.':empty}):grid);
+  const again=recent.length?[el('h2',{textContent:'Recently played'}),row]:[],at=v.querySelector('.shelf')?v.querySelector('.shelf').scrollLeft:0;
+  v.replaceChildren(top,...(shelf?[]:again),...(mine.length?[bar]:[]),el('h2',{textContent:`${filter=='All'?'All games':filter} (${list.length})  \u2022  pull down to reload`}),
+   mine.length&&!list.length?el('div',{className:'panel',textContent:q?'No games with that name.':empty}):grid,...(shelf?again:[]));
+  if(shelf)grid.scrollLeft=at;
  }else{
   // A game the player already has opens from here. Its cover is Community's, unless the player chose one. Holding it gets another copy.
   const same=t=>String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,''),get=g=>T.addUrl(g.url,g.title,g.image||'');
@@ -147,7 +174,7 @@ const guides={
  iiSU:['PREPARE','Done! Now open iiSU and scan your ROMs folder. HTML Games will be there with its own icon.','No HTML Games? In iiSU, go to Settings, then Updates, and import emuladores.json from iiSULauncher, Emuladores. Then scan again.'],
  'Daijish\u014d':['Now open Daijish\u014d. Go to Settings, then Library, then Import Platform.','Choose Tundra-platform.json. It is in html, inside the setup folder.','Last one: add your html folder to HTML Games, then sync.']
 };
-function setup(){talk(hello)}
+function setup(){sfx('hello');talk(hello)}
 function talk(first){
  if($('setup')){trail=[];return go(first)}
  const d=el('div',{id:'setup'});
@@ -166,7 +193,7 @@ function say(text,opts,label){
  $('box').querySelector('button').focus({preventScroll:true});
  let n=matchMedia('(prefers-reduced-motion: reduce)').matches?text.length:0;
  (function type(){
-  if(!$('intro'))n++; // wait for the opening animation to finish
+  if(!$('intro')&&n++%3==1&&n<90)sfx('talk'); // wait for the opening animation to finish
   shown.textContent=text.slice(0,n);rest.textContent=text.slice(n);
   d.classList.toggle('talk',n>0&&n<text.length);
   if(n<text.length)typing=setTimeout(type,/[.!?,]/.test(text[n-1]||'')?150:22);
@@ -202,15 +229,16 @@ function controls(g){
  ed=editor($('view'),JSON.parse(T.getMap(g.id)),{title:'Controls for '+g.title,save:m=>T.setMap(g.id,JSON.stringify(m)),forAll:m=>T.setMap('default',JSON.stringify(m)),done:()=>gamePage(g.id,'Controls'),said});
 }
 let saidTimer;
-function said(t){let d=$('said');if(!d){d=el('div',{id:'said'});d.setAttribute('role','status');document.body.append(d)}d.textContent=t;d.hidden=false;clearTimeout(saidTimer);saidTimer=setTimeout(()=>d.hidden=true,2200+t.length*40)}
+function said(t){if(/^(Could not|I could not|The update did not|The update was not)/.test(t))sfx('error');else if(/^(Added|Found|Backup (saved|restored))/.test(t))sfx('added');let d=$('said');if(!d){d=el('div',{id:'said'});d.setAttribute('role','status');document.body.append(d)}d.textContent=t;d.hidden=false;clearTimeout(saidTimer);saidTimer=setTimeout(()=>d.hidden=true,2200+t.length*40)}
 /** App settings, from the gear. */
 function options(focus){
  if($('setup'))return;
+ if(editing!='settings')sfx('open');
  ed=null;editing='settings';tab='lib';$('q').hidden=true;
  const v=$('view'),box=el('div',{className:'panel',id:'options'});
- const ask=()=>{box.replaceChildren(el('h1',{textContent:'Restore a backup?',style:'font-size:24px'}),el('p',{textContent:'It replaces your library, controls and save progress with the ones in the backup. Tundra will restart.'}),el('div',{className:'row'},btn('Cancel',()=>options('Restore'),'go'),btn('Choose backup',()=>T.restore(),'bad')));box.querySelector('button').focus()};
+ const ask=()=>{sfx('warn');box.replaceChildren(el('h1',{textContent:'Restore a backup?',style:'font-size:24px'}),el('p',{textContent:'It replaces your library, controls and save progress with the ones in the backup. Tundra will restart.'}),el('div',{className:'row'},btn('Cancel',()=>options('Restore'),'go'),btn('Choose backup',()=>T.restore(),'bad')));box.querySelector('button').focus()};
  box.append(el('h1',{textContent:'Settings',style:'font-size:24px'}),el('small',{textContent:'Tundra '+T.version()+' Alpha'}),
-  btn('Check for updates',()=>{said('Checking...');T.checkUpdate(true)}),btn('Connect a frontend',()=>{show('lib');setup()}),
+  btn('Check for updates',()=>{said('Checking...');T.checkUpdate(true)}),btn('Menu sounds: '+(soundOn()?'On':'Off'),()=>{const on=!soundOn();if(!on)sfx('off');T.setPref('sounds',on?'':'off');if(on)sfx('on');options('Menu sounds')}),btn('Connect a frontend',()=>{show('lib');setup()}),
   btn('Back up games and saves',()=>{said('Choose where to save it. Tundra will restart.');T.backup()}),btn('Restore a backup',ask),
   el('small',{textContent:'Backups can hold private data from games, so keep them to yourself. Website logins are not included.'}),btn('Back',back));
  v.replaceChildren(box);scrollTo(0,0);
@@ -221,7 +249,7 @@ let update=null;
 function updateFound(u,asked){
  if(!u){if(asked)said('You have the newest Tundra');return}
  if(!asked&&($('setup')||editing))return;
- update=u;talk(offer);
+ update=u;sfx('news');talk(offer);
 }
 function offer(){
  const news=u=>u.notes.replace(/[*`#]/g,'').replace(/\s+/g,' ').trim(),n=news(update),short=n.length>230?n.slice(0,n.lastIndexOf(' ',230))+'...':n;
@@ -232,10 +260,17 @@ function updateProgress(n){
  if(!$('bar')){say('Downloading the update...',[['Hide',leave]],'Update');$('box').insertBefore(el('div',{className:'bar'},el('i',{id:'bar'})),$('box').lastChild)}
  $('bar').style.width=n+'%';
 }
-function updateReady(){if($('setup'))say('Ready! Android will ask you to confirm. Then open me again.',[['OK',leave]],'Update');else said('Android will ask you to confirm the update')}
+function updateReady(){sfx('added');if($('setup'))say('Ready! Android will ask you to confirm. Then open me again.',[['OK',leave]],'Update');else said('Android will ask you to confirm the update')}
 function updatePermission(){if(!$('setup'))talk(()=>{});say('Android needs your OK first. Turn on the switch for Tundra, come back here, then press Update now.',[['Update now',()=>T.installUpdate(update.url)],['Later',leave]],'Update')}
-function updateFailed(t){if($('setup'))say(t,[...(update?[['Try again',()=>T.installUpdate(update.url)]]:[]),['Close',leave]],'Update');else said(t)}
+function updateFailed(t){sfx('error');if($('setup'))say(t,[...(update?[['Try again',()=>T.installUpdate(update.url)]]:[]),['Close',leave]],'Update');else said(t)}
 function move(dx,dy){
+ const c=document.activeElement;
+ if(dx&&c.closest('.shelf')){ // left and right stay on the shelf
+  const n=dx>0?c.nextElementSibling:c.previousElementSibling,ok=n&&n.matches('.card');
+  sfx(ok?dx>0?'right':'left':'edge');
+  if(ok){n.focus({preventScroll:true});n.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})}
+  return;
+ }
  const root=$('setup')||document;
  if(!step(dx,dy,root,$('setup')?null:$('view').querySelector('button'))&&dy<0&&canPull())rescan();
 }

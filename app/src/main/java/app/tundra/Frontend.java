@@ -7,7 +7,6 @@ import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.util.Base64;
 import java.io.*;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
@@ -91,7 +90,7 @@ class Frontend {
     }
     for (int i = 0; i < games.length(); i++) {
       JSONObject g = games.getJSONObject(i);
-      String id = g.getString("id"), name = names.get(id), art = g.optString("cover");
+      String id = g.getString("id"), name = names.get(id), art = g.optString("cover"), link = art.startsWith("http") ? art : g.optString("coverBy").equals("me") ? "" : g.optString("coverWeb");
       if (name == null) continue;
       JSONObject was = old.optJSONObject(id);
       boolean same = was != null && was.optString("name").equals(name);
@@ -99,7 +98,7 @@ class Frontend {
         if (!same || !files.containsKey(name + EXT)) put(c, tree, root, name + EXT, (Body) o -> Zips.pack(c, g, o), files);
       } else if (!same || !files.containsKey(name + EXT)) {
         JSONObject f = new JSONObject().put("tundra", 1).put("id", id).put("title", g.optString("title")).put("url", g.optString("url"));
-        if (art.startsWith("http")) f.put("cover", art);
+        if (!link.isEmpty()) f.put("cover", link);
         // The code travels inside the file, so it still works after a reinstall.
         if (g.optString("url").isEmpty()) f.put("html", Store.read(new FileInputStream(Store.file(c, id))));
         put(c, tree, root, name + EXT, f.toString().getBytes(StandardCharsets.UTF_8), files);
@@ -110,7 +109,7 @@ class Frontend {
           Bitmap b = picture(c, art);
           if (b != null) {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
-            b.compress(Bitmap.CompressFormat.JPEG, 90, o);
+            b.compress(Bitmap.CompressFormat.JPEG, 92, o);
             put(c, tree, coverDir, name + ".jpg", o.toByteArray(), covers);
           }
         } catch (Exception ignored) {} // a missing cover must not stop the games
@@ -169,19 +168,32 @@ class Frontend {
     if (!files.containsKey("emuladores.before-tundra.json")) put(c, tree, emu, "emuladores.before-tundra.json", before, files);
     put(c, tree, emu, "emuladores.json", text.getBytes(StandardCharsets.UTF_8), files);
 
+    Store.p(c).edit().putString("iisu", tree.toString()).putString("iisuDir", dir).remove("iisuArt").remove("iisuLooks").apply();
+    consoleIcons(c, tree, dir);
+    sync(c);
+  }
+  /** The light and dark icons of the HTML console, once per icon size. */
+  static void consoleIcons(Context c, Uri tree, String dir) throws IOException {
+    if (Store.p(c).getInt("iisuLooks", 0) == ICON) return;
     String looks = path(c, tree, dir, "assets", "platforms");
     Map<String, String> there = children(c, tree, looks);
+    byte[] light = big(asset(c, "iisu_icon.png")), dark = big(asset(c, "iisu_dark.png"));
     for (String n : new String[]{"html", "html_custom"}) {
-      put(c, tree, looks, n + ".png", asset(c, "iisu_icon.png"), there);
-      put(c, tree, looks, "dark_" + n + ".png", asset(c, "iisu_dark.png"), there);
+      put(c, tree, looks, n + ".png", light, there);
+      put(c, tree, looks, "dark_" + n + ".png", dark, there);
     }
-    Store.p(c).edit().putString("iisu", tree.toString()).putString("iisuDir", dir).remove("iisuArt").apply();
-    sync(c);
+    Store.p(c).edit().putInt("iisuLooks", ICON).apply();
+  }
+  static final int ICON = 1080; // iiSU's icons, in pixels
+  static byte[] big(byte[] png) {
+    ByteArrayOutputStream o = new ByteArrayOutputStream();
+    Bitmap.createScaledBitmap(BitmapFactory.decodeByteArray(png, 0, png.length), ICON, ICON, true).compress(Bitmap.CompressFormat.PNG, 100, o);
+    return o.toByteArray();
   }
 
   /** Square icon with the Tundra outline. Games without a picture get their first letter. */
   static byte[] framed(Context c, Bitmap art, String title) throws IOException {
-    int z = 1024;
+    int z = ICON;
     Bitmap out = Bitmap.createBitmap(z, z, Bitmap.Config.ARGB_8888);
     Canvas v = new Canvas(out);
     Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -210,6 +222,7 @@ class Frontend {
     String saved = Store.p(c).getString("iisu", "");
     if (saved.isEmpty()) return;
     Uri tree = Uri.parse(saved);
+    consoleIcons(c, tree, Store.p(c).getString("iisuDir", ""));
     String dir = path(c, tree, Store.p(c).getString("iisuDir", ""), "assets", "media", "roms", "consoles", "html");
     Map<String, String> folders = children(c, tree, dir);
     JSONObject old = new JSONObject(Store.p(c).getString("iisuArt", "{}")), now = new JSONObject();
@@ -222,7 +235,7 @@ class Frontend {
       JSONObject g = games.getJSONObject(i), was = old.optJSONObject(g.getString("id"));
       String id = g.getString("id"), name = names.containsKey(id) ? names.get(id) : g.optString("base"), art = g.optString("cover");
       if (name == null || name.isEmpty()) continue;
-      int hash = (art + "#1024").hashCode(); // icons are 1024 pixels wide since 0.0.10
+      int hash = (art + "#" + ICON).hashCode(); // a new icon size makes them all again
       if (was == null || !was.optString("name").equals(name) || was.optInt("art") != hash) {
         String spot = folder(c, tree, dir, name, folders);
         put(c, tree, spot, "icon.png", framed(c, picture(c, art), name), children(c, tree, spot));
@@ -236,9 +249,10 @@ class Frontend {
   static Bitmap picture(Context c, String art) {
     try {
       if (art.isEmpty()) return null;
-      byte[] raw = art.startsWith("covers/") ? Store.bytes(new FileInputStream(new File(c.getFilesDir(), art))) : art.startsWith("data:") ? Base64.decode(art.substring(art.indexOf(',') + 1), Base64.DEFAULT) : Store.bytes(new URL(art).openStream());
-      return BitmapFactory.decodeByteArray(raw, 0, raw.length);
-    } catch (Exception e) { return null; }
+      byte[] raw = art.startsWith("covers/") ? Store.bytes(new FileInputStream(new File(c.getFilesDir(), art))) : art.startsWith("data:") ? Base64.decode(art.substring(art.indexOf(',') + 1), Base64.DEFAULT) : Store.bytes(Net.open(art));
+      Bitmap b = BitmapFactory.decodeByteArray(raw, 0, raw.length);
+      return b == null ? null : Art.scale(b, Art.size(b.getWidth(), b.getHeight())); // frontends get 1080p or more too
+    } catch (Exception | OutOfMemoryError e) { return null; }
   }
 
   // ---- Opening a game another launcher sent ----
@@ -329,7 +343,7 @@ class Frontend {
         if (!g.optBoolean("file") && !file.toLowerCase(Locale.ROOT).endsWith(".zip")) ex.put(id, new JSONObject().put("name", base)); // now managed like any exported game
         if (g.optString("cover").isEmpty() && covers.containsKey(base + ".jpg")) {
           byte[] art = Store.bytes(c.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, covers.get(base + ".jpg"))));
-          Art.save(c, id, art, false);
+          Art.save(c, id, art);
         }
       } catch (Exception e) { bad++; }
     }

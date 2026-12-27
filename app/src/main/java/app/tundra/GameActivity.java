@@ -17,7 +17,8 @@ import org.json.*;
 
 public class GameActivity extends Activity {
   WebView web, menu; FrameLayout root; boolean open; // open: the pause menu is showing
-  volatile String id; JSONObject map = new JSONObject(); String mouseJs = "";
+  volatile String id; JSONObject map = new JSONObject(); String mouseJs = "", boostJs = "", boost = "";
+  boolean early; androidx.webkit.ScriptHandler boosting; // Tundra Boost's script, while a boosted game runs
   final List<String> log = new ArrayList<>(); long began; // what went wrong, for the problem report
   final Set<String> held = new HashSet<>(), raw = new HashSet<>();
   final Handler handler = new Handler(Looper.getMainLooper());
@@ -27,7 +28,7 @@ public class GameActivity extends Activity {
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    try { mouseJs = Store.read(getAssets().open("mouse.js")); } catch (IOException ignored) {}
+    try { mouseJs = Store.read(getAssets().open("mouse.js")); boostJs = Store.read(getAssets().open("boost.js")); } catch (IOException ignored) {}
     root = new FrameLayout(this);
     web = new WebView(this);
     if (android.os.Build.VERSION.SDK_INT >= 26) web.setDefaultFocusHighlightEnabled(false); // Android would tint the whole screen on a button press
@@ -38,7 +39,7 @@ public class GameActivity extends Activity {
     s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true);
     s.setAllowFileAccess(false);
     CookieManager.getInstance().setAcceptThirdPartyCookies(web, true); // many games load from a second site
-    boolean early = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+    early = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
     if (early) WebViewCompat.addDocumentStartJavaScript(web, mouseJs, Collections.singleton("*"));
     web.setWebViewClient(new WebViewClient() {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -119,6 +120,7 @@ public class GameActivity extends Activity {
     went = talked = warned = false; refused = 0;
     id = found; log.clear(); began = SystemClock.uptimeMillis();
     web.getSettings().setUserAgentString(g.optString("desktop").isEmpty() ? null : desktopAgent());
+    boost(Store.boost(g));
     map = Store.map(this, id);
     String url = g.optString("url"), zip = g.optString("zip");
     if (!url.isEmpty()) web.loadUrl(url);
@@ -127,6 +129,17 @@ public class GameActivity extends Activity {
       web.loadDataWithBaseURL("https://" + id + ".tundra.invalid/", Store.read(new FileInputStream(Store.file(this, id))), "text/html", "utf-8", null);
     } catch (IOException e) { finish(); }
     if (g.optString("cover").isEmpty()) handler.postDelayed(this::snapshot, 8000);
+  }
+
+  /** Tundra Boost: "" is off, "balanced" draws fewer pixels and keeps the speed steady, "fast" draws the fewest. Needs a (re)start of the game. */
+  void boost(String level) {
+    boost = level;
+    if (boosting != null) { boosting.remove(); boosting = null; }
+    if (!level.isEmpty() && early) boosting = WebViewCompat.addDocumentStartJavaScript(web, boostJs.replace("LEVEL", level), Collections.singleton("*"));
+    else if (!level.isEmpty()) note("Tundra Boost needs a newer Android System WebView");
+    try { // steady: Android holds a speed the device can keep up without getting too hot
+      if (((PowerManager) getSystemService(POWER_SERVICE)).isSustainedPerformanceModeSupported()) getWindow().setSustainedPerformanceMode(level.equals("balanced"));
+    } catch (RuntimeException ignored) {}
   }
 
   static boolean online(android.content.Context c) {
@@ -175,7 +188,7 @@ public class GameActivity extends Activity {
     StringBuilder o = new StringBuilder(g.optString("title")).append("\nTundra ").append(version).append(", Android ").append(Build.VERSION.RELEASE)
       .append(", ").append(Build.MODEL).append("\nWebView ").append(view).append(", ").append(mem.availMem >> 20).append(" of ").append(mem.totalMem >> 20).append(" MB free")
       .append("\nAdded by ").append(!g.optString("url").isEmpty() ? "link: " + brief(Uri.parse(g.optString("url"))) : g.optString("zip").isEmpty() ? "HTML code or file" : "ZIP")
-      .append("\nDesktop site: ").append(g.optString("desktop").isEmpty() ? "off" : "on").append(", internet: ").append(online(this) ? "on" : "off").append(", mouse: ").append(map.optString("_mouse", "off"))
+      .append("\nDesktop site: ").append(g.optString("desktop").isEmpty() ? "off" : "on").append(", internet: ").append(online(this) ? "on" : "off").append(", mouse: ").append(map.optString("_mouse", "off")).append(", boost: ").append(boost.isEmpty() ? "off" : boost)
       .append("\nPlayed for ").append((SystemClock.uptimeMillis() - began) / 1000).append("s\n");
     for (String s : log) o.append("\n").append(s);
     if (log.isEmpty()) o.append("\nNo problems recorded");
@@ -214,12 +227,12 @@ public class GameActivity extends Activity {
       menu = new WebView(this);
       if (android.os.Build.VERSION.SDK_INT >= 26) menu.setDefaultFocusHighlightEnabled(false); // Android would tint the whole screen on a button press
       WebSettings s = menu.getSettings();
-      s.setJavaScriptEnabled(true); s.setAllowFileAccess(true);
+      s.setJavaScriptEnabled(true); s.setAllowFileAccess(true); s.setMediaPlaybackRequiresUserGesture(false); // menu sounds
       menu.setBackgroundColor(0);
       menu.addJavascriptInterface(new Bridge(), "G");
       root.addView(menu);
       menu.loadUrl("file:///android_asset/menu.html");
-    } else { menu.setVisibility(View.VISIBLE); menu.evaluateJavascript("main()", null); }
+    } else { menu.setVisibility(View.VISIBLE); menu.evaluateJavascript("opened()", null); }
     menu.requestFocus();
     web.onPause(); // most games stop here
   }
@@ -239,6 +252,9 @@ public class GameActivity extends Activity {
     @JavascriptInterface public String getMap() { return Store.map(GameActivity.this, id).toString(); }
     @JavascriptInterface public void setMap(String json) { Store.p(GameActivity.this).edit().putString("map_" + id, json).apply(); }
     @JavascriptInterface public void setDefault(String json) { Store.p(GameActivity.this).edit().putString("map_default", json).apply(); }
+    @JavascriptInterface public boolean sounds() { return !Store.p(GameActivity.this).getString("ui_sounds", "").equals("off"); }
+    @JavascriptInterface public String boost() { JSONObject g = Store.find(GameActivity.this, id); return g == null ? "" : Store.boost(g); }
+    @JavascriptInterface public void setBoost(String level) { Store.set(GameActivity.this, id, "boost", level); }
     @JavascriptInterface public void resume() { ui(GameActivity.this::closeMenu); }
     @JavascriptInterface public void restart() { ui(() -> { String now = id; closeMenu(); start(now); }); }
     @JavascriptInterface public void exit() { ui(GameActivity.this::finish); }

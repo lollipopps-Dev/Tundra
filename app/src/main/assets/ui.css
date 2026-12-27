@@ -80,5 +80,15 @@ footer u{display:inline-block;width:22px;height:22px;line-height:22px;border-rad
 .card em.web{color:#8fd8ff;background:#0b2436d9}.card em.live{color:#d9b8ff;background:#24163dd9}
 .card u{position:absolute;right:10px;top:8px;z-index:1;text-decoration:none;color:#ffd76a;font-size:18px;filter:drop-shadow(0 1px 3px #000)}
 #sort{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
-#sort button{padding:8px 15px;color:#b9cfde}#sort button.on{background:#bfeaff;color:#06121d}#sort button:last-child{margin-left:auto}
+#sort button{padding:8px 15px;color:#b9cfde}#sort button.on{background:#bfeaff;color:#06121d}#sort .by{margin-left:auto}
 html.playing{overflow:hidden}html.playing::-webkit-scrollbar{display:none}
+
+/* The outline glides from game to game */
+#grid{position:relative}.card:focus{box-shadow:none}
+#ring{position:absolute;left:0;top:0;border-radius:18px;pointer-events:none;z-index:2;box-shadow:0 0 0 2px #eaf6ff,0 0 0 5px #7fd4ff,0 0 0 7px #132638,0 10px 30px 7px #7fd4ff55}
+#ring.glide{transition:transform .34s cubic-bezier(.3,1.4,.5,1)}
+#fly{position:fixed;inset:0;z-index:40;background:#070b12 center/cover;transform-origin:0 0;pointer-events:none}
+/* Shelf view */
+#grid.shelf{display:flex;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:18px 22px}
+#grid.shelf::-webkit-scrollbar{display:none}
+#grid.shelf .card{flex:0 0 clamp(190px,27vw,320px)}

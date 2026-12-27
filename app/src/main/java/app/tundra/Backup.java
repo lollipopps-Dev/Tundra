@@ -50,6 +50,29 @@ class Backup {
   }
   static boolean game(File f) { return f.getName().matches("covers|zip_[A-Za-z0-9]+|[A-Za-z0-9]+\\.html"); }
 
+  // ---- Restore: the old library waits in tmp_undo until the new one is completely in place ----
+  static File undo(Context c) { return new File(c.getFilesDir(), "tmp_undo"); }
+  static void step(Context c, int n) throws IOException { if (!Store.p(c).edit().putInt("undo", n).commit()) throw new IOException("the storage is full"); }
+  static void move(File from, File to) throws IOException {
+    to.getParentFile().mkdirs();
+    if (!from.renameTo(to)) throw new IOException("a file could not be moved");
+  }
+  /** Puts the old library back if a restore was cut short. "undo" in the settings: 1 while the old files move out, 2 while the new ones move in, none when done. */
+  static void recover(Context c) {
+    int step = Store.p(c).getInt("undo", 0);
+    if (step > 0) {
+      if (step == 2) { File[] half = c.getFilesDir().listFiles(); if (half != null) for (File f : half) if (game(f)) Zips.delete(f); }
+      File[] old = new File(undo(c), "files").listFiles();
+      if (old != null) for (File f : old) f.renameTo(new File(c.getFilesDir(), f.getName()));
+      for (String s : SAVES) {
+        File from = new File(undo(c), "saves/" + s), to = new File(c.getDataDir(), s);
+        if (from.isDirectory()) { Zips.delete(to); to.getParentFile().mkdirs(); from.renameTo(to); }
+      }
+      Store.p(c).edit().remove("undo").commit();
+    }
+    Zips.delete(undo(c));
+  }
+
   static void restore(Context c, InputStream in) throws Exception {
     if (in == null) throw new IOException("the file could not be opened");
     File tmp = new File(c.getFilesDir(), "tmp_restore");
@@ -71,20 +94,33 @@ class Backup {
       JSONObject maps = info.getJSONObject("maps");
       for (int i = 0; i < games.length(); i++) if (!games.getJSONObject(i).getString("id").matches("[A-Za-z0-9]{1,40}")) throw new IOException("this backup is damaged");
       // Everything was read successfully: swap it in.
+      Zips.delete(undo(c));
+      step(c, 1);
       File[] mine = c.getFilesDir().listFiles();
-      if (mine != null) for (File f : mine) if (game(f)) Zips.delete(f);
+      if (mine != null) for (File f : mine) if (game(f)) move(f, new File(undo(c), "files/" + f.getName()));
+      for (String s : SAVES) {
+        File now = new File(c.getDataDir(), s);
+        if (new File(tmp, "saves/" + s).isDirectory() && now.isDirectory()) move(now, new File(undo(c), "saves/" + s));
+      }
+      step(c, 2);
       File[] fresh = new File(tmp, "files").listFiles();
-      if (fresh != null) for (File f : fresh) if (game(f)) f.renameTo(new File(c.getFilesDir(), f.getName()));
+      if (fresh != null) for (File f : fresh) if (game(f)) move(f, new File(c.getFilesDir(), f.getName()));
       for (String s : SAVES) {
         File from = new File(tmp, "saves/" + s), to = new File(c.getDataDir(), s);
         if (!from.isDirectory()) continue;
-        Zips.delete(to); to.getParentFile().mkdirs(); from.renameTo(to);
+        Zips.delete(to); move(from, to);
       }
-      SharedPreferences.Editor p = Store.p(c).edit().putString("games", games.toString());
+      SharedPreferences.Editor p = Store.p(c).edit().putString("games", games.toString()).remove("undo");
       for (String k : Store.p(c).getAll().keySet()) if (k.startsWith("map_")) p.remove(k);
       for (Iterator<String> it = maps.keys(); it.hasNext();) { String k = it.next(); if (k.startsWith("map_")) p.putString(k, maps.getString(k)); }
-      p.commit();
-    } finally { Zips.delete(tmp); }
+      Map<String, ?> was = new HashMap<>(Store.p(c).getAll());
+      if (!p.commit()) { // the settings keep the new values in memory even then: take them back
+        for (Iterator<String> it = maps.keys(); it.hasNext();) p.remove(it.next());
+        for (Map.Entry<String, ?> e : was.entrySet()) if (e.getKey().startsWith("map_") || e.getKey().equals("games")) p.putString(e.getKey(), String.valueOf(e.getValue()));
+        p.putInt("undo", 2).commit();
+        throw new IOException("the storage is full");
+      }
+    } finally { recover(c); Zips.delete(tmp); } // after a problem this puts the old library back
   }
 
   static class Files {
