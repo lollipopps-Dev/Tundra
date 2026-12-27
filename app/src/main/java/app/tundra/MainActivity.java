@@ -13,10 +13,12 @@ import java.util.regex.*;
 import org.json.*;
 
 public class MainActivity extends Activity {
+  static volatile boolean working; // a backup or restore is running
   WebView web; ValueCallback<Uri[]> picker; boolean away; // true while a game or file picker is open
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b);
+    if (!working) Backup.recover(this); // Tundra was closed in the middle of a restore
     String job = Store.p(this).getString("job", "");
     if (job.isEmpty()) { show(); return; }
     // A backup or restore was asked for: do it now, before the web view opens the save files.
@@ -26,8 +28,10 @@ public class MainActivity extends Activity {
     wait.setTypeface(android.graphics.Typeface.createFromAsset(getAssets(), "TundraPeak.ttf"));
     wait.setTextColor(0xFFEAF6FF); wait.setTextSize(22); wait.setGravity(android.view.Gravity.CENTER); wait.setBackgroundColor(0xFF0B1622);
     setContentView(wait);
+    working = true;
     new Thread(() -> {
       String said = Backup.run(getApplicationContext(), job);
+      working = false;
       runOnUiThread(() -> { if (!isDestroyed()) { show(); toast(said); } });
     }).start();
   }
@@ -37,6 +41,7 @@ public class MainActivity extends Activity {
     web.setVerticalScrollBarEnabled(false); web.setHorizontalScrollBarEnabled(false); // back on after the intro
     web.getSettings().setJavaScriptEnabled(true);
     web.getSettings().setAllowFileAccess(true);
+    web.getSettings().setMediaPlaybackRequiresUserGesture(false); // menu sounds also play for gamepad buttons
     web.getSettings().setAllowFileAccessFromFileURLs(true);
     web.addJavascriptInterface(new Bridge(), "T");
     web.setWebChromeClient(new WebChromeClient() {
@@ -278,7 +283,7 @@ public class MainActivity extends Activity {
     android.content.Context app = getApplicationContext();
     Frontend.WORK.execute(() -> {
       try { if (fetch) loadCommunity(app); } catch (Exception ignored) {} // offline: keep what we have
-      if (Art.apply(app, known) == 0) return;
+      if (Art.apply(app, known) + Art.sharpen(app) == 0) return;
       try { Frontend.sync(app); } catch (Exception ignored) {}
       runOnUiThread(this::refresh);
     });
@@ -318,7 +323,7 @@ public class MainActivity extends Activity {
       Store.set(MainActivity.this, id, "coverBy", "me");
       Frontend.WORK.execute(() -> {
         try {
-          if (!Art.save(getApplicationContext(), id, android.util.Base64.decode(data.substring(data.indexOf(',') + 1), 0), false)) throw new IOException("that is not a picture");
+          if (!Art.save(getApplicationContext(), id, android.util.Base64.decode(data.substring(data.indexOf(',') + 1), 0))) throw new IOException("that is not a picture");
           Frontend.sync(getApplicationContext());
         } catch (Exception | OutOfMemoryError e) { toast("Could not use that picture: " + e.getMessage()); }
         runOnUiThread(MainActivity.this::refresh);
@@ -326,7 +331,7 @@ public class MainActivity extends Activity {
     }
     /** Forgets the chosen cover: Community's is used again, or a new screenshot on the next play. */
     @JavascriptInterface public void autoCover(String id) {
-      for (String k : new String[]{"cover", "thumb", "coverBy", "coverFrom"}) Store.set(MainActivity.this, id, k, "");
+      for (String k : new String[]{"cover", "thumb", "coverBy", "coverFrom", "coverWeb"}) Store.set(MainActivity.this, id, k, "");
       Frontend.syncLater(MainActivity.this); art(true);
     }
     @JavascriptInterface public void setFavorite(String id, boolean on) { Store.set(MainActivity.this, id, "fav", on ? "1" : ""); }
@@ -335,6 +340,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface public boolean online() { return GameActivity.online(MainActivity.this); }
     @JavascriptInterface public void scrollBar(boolean on) { runOnUiThread(() -> web.setVerticalScrollBarEnabled(on)); }
     @JavascriptInterface public void setDesktop(String id, boolean on) { Store.set(MainActivity.this, id, "desktop", on ? "1" : ""); }
+    @JavascriptInterface public void setBoost(String id, String level) { Store.set(MainActivity.this, id, "boost", level); }
     @JavascriptInterface public String report(String id) { return Store.p(MainActivity.this).getString("log_" + id, ""); }
     @JavascriptInterface public void copy(String text) {
       runOnUiThread(() -> {

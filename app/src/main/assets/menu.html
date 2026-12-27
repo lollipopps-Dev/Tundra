@@ -13,21 +13,24 @@ body{background:#050a12d9;padding:0}
 <script src="ui.js"></script>
 <script>
 let ed=null,timer;
+soundOn=()=>G.sounds();
 function said(t){$('said').textContent=t;$('said').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('said').hidden=true,2200+t.length*40)}
 function main(focus){
  ed=null;$('m').className='home';
  const map=JSON.parse(G.getMap());
  $('m').replaceChildren(el('small',{textContent:'Paused'}),el('h1',{textContent:G.title()}),
-  btn('Resume',()=>G.resume(),'go'),btn('Restart game',()=>G.restart()),btn('Controls',controls),
-  btn('Mouse: '+{off:'Off',right:'Right stick',left:'Left stick'}[map._mouse||'off'],()=>{const on=(map._mouse||'off')=='off';Object.assign(map,on?{_mouse:'right',R2:'Left click',L2:'Right click'}:{_mouse:'off'});G.setMap(JSON.stringify(map));main('Mouse');said(on?'Right stick moves the mouse. R2 clicks.':'Mouse is off')}),
-  btn('Leave game',()=>G.exit(),'bad'));
+  btn('Resume',()=>{sfx('resume');G.resume()},'go'),btn('Restart game',()=>{sfx('play');G.restart()}),btn('Controls',()=>{sfx('open');controls()}),
+  btn('Mouse: '+{off:'Off',right:'Right stick',left:'Left stick'}[map._mouse||'off'],()=>{const on=(map._mouse||'off')=='off';sfx(on?'on':'off');Object.assign(map,on?{_mouse:'right',R2:'Left click',L2:'Right click'}:{_mouse:'off'});G.setMap(JSON.stringify(map));main('Mouse');said(on?'Right stick moves the mouse. R2 clicks.':'Mouse is off')}),
+  btn('Tundra Boost: '+BOOST[G.boost()],()=>{const b=nextBoost(G.boost());sfx({'':'calm',balanced:'boost',fast:'turbo'}[b]);G.setBoost(b);main('Tundra Boost');said('Restart the game to use this')}),
+  btn('Leave game',()=>{sfx('back');G.exit()},'bad'));
  ([...$('m').querySelectorAll('button')].find(b=>focus&&b.textContent.startsWith(focus))||$('m').querySelector('.go')).focus();
 }
 function controls(){$('m').className='';ed=editor($('m'),JSON.parse(G.getMap()),{title:'Controls',save:m=>G.setMap(JSON.stringify(m)),forAll:m=>G.setDefault(JSON.stringify(m)),done:()=>main('Controls'),said})}
-function back(){if(ed){if(!ed.back())main('Controls')}else G.resume()}
+function back(){if(ed){sfx('back');if(!ed.back())main('Controls')}else{sfx('resume');G.resume()}}
+function opened(){main();sfx('pause')}
 addEventListener('keydown',e=>{
  if(e.key=='Escape'){e.preventDefault();back()}
  else if(ARROWS[e.key]){e.preventDefault();step(...ARROWS[e.key],$('m'))}
 });
-main();
+opened();
 </script>

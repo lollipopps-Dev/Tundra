@@ -69,6 +69,8 @@ class Store {
     if (now.equals(kind) || now.equals("live")) return;
     set(c, id, "net", kind);
   }
+  /** A game's Tundra Boost: "", "balanced" or "fast". */
+  static String boost(JSONObject g) { String b = g.optString("boost"); return b.equals("balanced") || b.equals("fast") ? b : ""; }
   static File file(Context c, String id) { return new File(c.getFilesDir(), id + ".html"); }
   static void write(Context c, String id, String html) throws IOException {
     try (OutputStream o = new FileOutputStream(file(c, id))) { o.write(html.getBytes(StandardCharsets.UTF_8)); }

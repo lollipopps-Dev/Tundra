@@ -6,10 +6,10 @@ import java.net.URL;
 import java.util.Locale;
 import org.json.*;
 
-/** Which cover a game gets: one the player chose, else the one in Community, else the automatic one.
+/** Every cover is stored at 1080p or more, up to 4K. Which one a game gets: one the player chose, else the one in Community, else the automatic one.
     Covers are files in covers/: a full one for big places and a small one for the grid. */
 class Art {
-  static final int LONG_MAX = 3840, SHORT_MIN = 1080, THUMB = 640; // at most 4K, at least 1080p
+  static final int LONG_MAX = 3840, SHORT_MIN = 1080, THUMB = 960; // at most 4K, at least 1080p
 
   static String plain(String title) { return title.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", ""); }
 
@@ -44,7 +44,7 @@ class Art {
         String id = g.getString("id");
         byte[] raw = Store.bytes(Net.open(e.getString("image")));
         JSONObject now = Store.find(c, id); // the player may have picked a cover meanwhile
-        if (now == null || now.optString("coverBy").equals("me") || !save(c, id, raw, true)) continue;
+        if (now == null || now.optString("coverBy").equals("me") || !save(c, id, raw)) continue;
         Store.set(c, id, "coverFrom", key(e));
         if (now.optString("from").isEmpty()) Store.set(c, id, "from", e.optString("url")); // still matches after a rename
         changed++;
@@ -53,22 +53,51 @@ class Art {
     return changed;
   }
 
-  /** The size to store a picture at. grow: bring small ones up to 1080p. */
-  static int[] size(int w, int h, boolean grow) {
+  /** Brings the other covers up to size: downloads the ones that are only a link, and enlarges the ones saved by older versions. Returns how many changed. */
+  static int sharpen(Context c) {
+    JSONArray games = Store.games(c);
+    int changed = 0;
+    for (int i = 0; i < games.length(); i++) {
+      JSONObject g = games.optJSONObject(i);
+      String id = g.optString("id"), art = g.optString("cover");
+      try {
+        byte[] raw;
+        if (art.startsWith("covers/")) {
+          File f = new File(c.getFilesDir(), art);
+          BitmapFactory.Options o = new BitmapFactory.Options();
+          o.inJustDecodeBounds = true;
+          BitmapFactory.decodeFile(f.getPath(), o);
+          if (o.outWidth <= 0 || size(o.outWidth, o.outHeight)[0] <= o.outWidth) continue;
+          raw = Store.bytes(new FileInputStream(f));
+        } else if (art.startsWith("http") && !art.equals(g.optString("coverBad"))) raw = Store.bytes(Net.open(art));
+        else if (art.startsWith("data:image") && art.contains(";base64,")) raw = android.util.Base64.decode(art.substring(art.indexOf(',') + 1), 0);
+        else continue;
+        JSONObject now = Store.find(c, id); // it may have changed meanwhile
+        if (now == null || !now.optString("cover").equals(art)) continue;
+        if (!save(c, id, raw)) { if (art.startsWith("http")) Store.set(c, id, "coverBad", art); continue; } // not a picture Android can read
+        if (art.startsWith("http")) Store.set(c, id, "coverWeb", art); // still travels in the game's .tundra file
+        changed++;
+      } catch (Exception | OutOfMemoryError ignored) {} // offline: the link still works later
+    }
+    return changed;
+  }
+
+  /** The size to store a picture at: 1080p or more, up to 4K. */
+  static int[] size(int w, int h) {
     double k = 1;
-    if (grow && Math.min(w, h) < SHORT_MIN) k = SHORT_MIN / (double) Math.min(w, h);
+    if (Math.min(w, h) < SHORT_MIN) k = SHORT_MIN / (double) Math.min(w, h);
     if (Math.max(w, h) * k > LONG_MAX) k = LONG_MAX / (double) Math.max(w, h);
     return new int[]{Math.max(1, (int) Math.round(w * k)), Math.max(1, (int) Math.round(h * k))};
   }
 
   /** Stores a picture as a game's cover. False when it is not a picture. */
-  static boolean save(Context c, String id, byte[] raw, boolean grow) throws IOException {
+  static boolean save(Context c, String id, byte[] raw) throws IOException {
     BitmapFactory.Options o = new BitmapFactory.Options();
     o.inJustDecodeBounds = true;
     BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
     int w = o.outWidth, h = o.outHeight;
     if (w <= 0 || h <= 0) return false;
-    int[] to = size(w, h, grow);
+    int[] to = size(w, h);
     o = new BitmapFactory.Options();
     for (o.inSampleSize = 1; w / (o.inSampleSize * 2) >= to[0] && h / (o.inSampleSize * 2) >= to[1];) o.inSampleSize *= 2; // huge pictures: read them smaller
     Bitmap b = BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
@@ -83,12 +112,37 @@ class Art {
     dir.mkdirs();
     String name = id + "_" + System.currentTimeMillis(); // a new name each time, so no old picture is remembered
     if (original != null) try (OutputStream o = new FileOutputStream(new File(dir, name + ".jpg"))) { o.write(original); }
-    else jpeg(Bitmap.createScaledBitmap(b, to[0], to[1], true), new File(dir, name + ".jpg"), 92);
+    else jpeg(scale(b, to), new File(dir, name + ".jpg"), 92);
     float k = Math.min(1f, THUMB / (float) Math.max(to[0], to[1]));
     jpeg(Bitmap.createScaledBitmap(b, Math.max(1, Math.round(to[0] * k)), Math.max(1, Math.round(to[1] * k)), true), new File(dir, name + "_s.jpg"), 85);
     clear(c, id, name);
     Store.set(c, id, "thumb", "covers/" + name + "_s.jpg");
     Store.set(c, id, "cover", "covers/" + name + ".jpg");
+  }
+  /** Resizes a picture. Enlarged ones get their edges sharpened, or they would look foggy. */
+  static Bitmap scale(Bitmap b, int[] to) {
+    int w = to[0], h = to[1], far = Math.round(w / (float) b.getWidth());
+    boolean grown = w > b.getWidth() * 1.1f;
+    Bitmap big = Bitmap.createScaledBitmap(b, w, h, true);
+    if (!grown || (long) w * h > 9_000_000) return big;
+    far = Math.max(1, Math.min(far, 8));
+    int[] in = new int[w * h], out = new int[w * h];
+    big.getPixels(in, 0, w, 0, 0, w, h);
+    for (int y = 0; y < h; y++) {
+      int up = Math.max(0, y - far) * w, down = Math.min(h - 1, y + far) * w, row = y * w;
+      for (int x = 0; x < w; x++) {
+        int p = in[row + x], n = in[up + x], s = in[down + x], l = in[row + Math.max(0, x - far)], r = in[row + Math.min(w - 1, x + far)], q = p & 0xFF000000;
+        for (int k = 0; k < 24; k += 8) { // blue, green, red: push each away from its neighbours
+          int v = p >> k & 255, sum = (n >> k & 255) + (s >> k & 255) + (l >> k & 255) + (r >> k & 255);
+          v += (4 * v - sum) / 8;
+          q |= (v < 0 ? 0 : Math.min(v, 255)) << k;
+        }
+        out[row + x] = q;
+      }
+    }
+    Bitmap done = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+    done.setPixels(out, 0, w, 0, 0, w, h);
+    return done;
   }
   static void jpeg(Bitmap b, File f, int quality) throws IOException {
     try (OutputStream o = new BufferedOutputStream(new FileOutputStream(f))) { b.compress(Bitmap.CompressFormat.JPEG, quality, o); }
